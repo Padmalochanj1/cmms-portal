@@ -104,3 +104,11 @@ Worker = the Cloudflare file `worker.js`. Where a change needs a new Worker, the
 - Cloudflare: paste `cloudflare/worker.js` (version 3.2) and deploy.
 - Data repo: upload `data-repo/rmhs-ei/master.json`.
 - Coal Washery and Coke Oven: each admin sets the effective date once in Level the daily workload. Coke Oven also needs its frequencies ticked and start dates set.
+
+
+## 04-Dec-2026 — Date-based Coke Oven DPR Excel connectors
+- Keep the legacy Excel connector for reporting dates through 30-Nov-2026.
+- Add a new-format connector for reporting dates from 01-Dec-2026, reading the `DPR` worksheet.
+- Preserve the existing PMPX DPR form and database schema. New finished-goods totals are aggregated into the existing legacy `(25-90)` bucket; the importer warns that the new workbook does not provide the old nine-grade breakdown.
+- Map raw-material consumption, power, water, steam, delay, quality, process and belt-conveyor values where matching existing DPR fields are available.
+- Imported values remain subject to user review and manual Save. The `RAW MATERAILS` inventory worksheet is not imported because the existing DPR form has no corresponding inventory fields.
