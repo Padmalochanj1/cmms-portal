@@ -61,9 +61,9 @@ function calcDay(date,raw,p,cfg){const n=k=>num(raw[k])||0,c={},first=!p||date.s
  c.pnp=n("pnp");c.pnc=c.pnp;c.pmp=(first?0:p.pmp)+c.pnp;
  c.gpo=div(c.tp,c.pnc);c.gpm=div(c.cum,c.pmp);
  c.drT=sum(RMHS.map((_,i)=>n("dr"+i)));c.dsT=sum(SINT.map((_,i)=>n("ds"+i)));c.osT=sum(G9C.map((_,i)=>n("os"+i)));
- c.tdR=n("dr6")+n("dr7")+n("dr8");c.tdS=c.dsT+n("bs8");c.tdB=n("bs2")+n("bs4")+n("bs5");c.tdT=c.osT+c.tdR+c.tdS+c.tdB+n("nbpd");
+ c.tdR=n("dr6")+n("dr7")+n("dr8");c.tdS=c.dsT+n("bs8");c.tdB=n("bs2")+n("bs4")+n("bs5");c.tdT=c.osT+c.tdR+c.tdS+c.tdB;
  const rm=[n("dr0"),n("dr1"),n("dr2"),n("dr3"),n("dr4"),n("dr5"),n("dr6")+n("dr7")+n("dr8"),n("dr9"),n("dr10")],sn=[0,n("ds3"),n("ds4"),n("ds5"),n("ds6"),n("ds7"),n("ds8"),n("ds9"),n("ds10")];
- for(let i=0;i<9;i++)c["cl"+i]=c["op"+i]+n("pr"+i)-(rm[i]+sn[i]+n("os"+i)+(i===6?n("nbpd"):0));c.clT=sum(G9.map((_,i)=>c["cl"+i]));
+ for(let i=0;i<9;i++)c["cl"+i]=c["op"+i]+n("pr"+i)-(rm[i]+sn[i]+n("os"+i));c.clT=sum(G9.map((_,i)=>c["cl"+i]));
  c.cb0=c.ob0+n("bp0")-n("bs0");c.cb1=c.ob1+n("bp1")-n("bs1");c.cb2=c.ob2+n("bp2")-n("bs2")-n("bs3")-n("bs4")-n("bs5");c.cb3=c.ob3+n("bp3")-n("bs6");
  c.cb4=c.ob4+n("bp4")-n("bs7")-n("ds0")-n("ds1")-n("ds2");c.cb5=c.ob5+n("bp5")-n("bs8")-n("bs9");
  c.ccT=sum(COAL.map((_,i)=>n("cc"+i)));
