@@ -1,5 +1,8 @@
 # Plant Management Portal: Change Log
 
+## 10 Dec 2026 (6)
+**Sign-in page: one box with username and password** (website only)
+
 ## 10 Dec 2026 (5)
 **Sign in with username and password only** (Worker 5.1, new website files)
 
