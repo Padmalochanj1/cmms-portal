@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#08111d">
+<title>PMP X | System Temporarily Unavailable</title>
+<style>
+:root{
+  --bg:#07111d;--panel:rgba(13,27,43,.78);--line:rgba(135,180,214,.17);
+  --text:#edf6ff;--muted:#91a7bb;--cyan:#4bdcff;--amber:#ffbd59;
+  --red:#ff6474;--green:#51e0a3;
+}
+*{box-sizing:border-box}
+html{min-height:100%;background:var(--bg)}
+body{
+  margin:0;min-height:100vh;color:var(--text);
+  font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  background:
+    radial-gradient(ellipse at 15% 10%,rgba(21,110,157,.20),transparent 38%),
+    radial-gradient(ellipse at 90% 85%,rgba(26,78,116,.18),transparent 36%),
+    linear-gradient(135deg,#07111d,#0a1725 55%,#07111d);
+  overflow-x:hidden;display:grid;place-items:center;padding:30px 18px;
+}
+body:before{
+  content:"";position:fixed;inset:0;pointer-events:none;opacity:.23;
+  background-image:linear-gradient(rgba(110,168,205,.08) 1px,transparent 1px),
+                   linear-gradient(90deg,rgba(110,168,205,.08) 1px,transparent 1px);
+  background-size:46px 46px;
+  mask-image:linear-gradient(to bottom,black,transparent 90%);
+  animation:gridDrift 22s linear infinite;
+}
+body:after{
+  content:"";position:fixed;inset:-30% -10%;pointer-events:none;z-index:0;
+  background:linear-gradient(110deg,transparent 42%,rgba(75,220,255,.045) 49%,rgba(75,220,255,.12) 50%,rgba(75,220,255,.045) 51%,transparent 58%);
+  transform:translateX(-70%);
+  animation:scanSweep 9s ease-in-out infinite;
+}
+.particle{position:fixed;width:3px;height:3px;border-radius:50%;background:var(--cyan);
+  box-shadow:0 0 12px 2px rgba(75,220,255,.55);opacity:.55;pointer-events:none;z-index:0;
+  animation:floatParticle 12s ease-in-out infinite}
+.particle.p1{left:8%;top:72%;animation-delay:-2s}
+.particle.p2{left:82%;top:22%;animation-delay:-7s;animation-duration:15s}
+.particle.p3{left:72%;top:84%;animation-delay:-4s;animation-duration:17s}
+.particle.p4{left:24%;top:18%;animation-delay:-9s;animation-duration:14s}
+.ambient{position:fixed;width:440px;height:440px;border:1px solid rgba(75,220,255,.10);
+  border-radius:50%;right:-180px;top:-180px;box-shadow:0 0 0 45px rgba(75,220,255,.025),0 0 0 95px rgba(75,220,255,.018);pointer-events:none}
+.wrap{width:min(100%,1050px);position:relative;z-index:1}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:28px}
+.brand{display:flex;align-items:center;gap:12px;letter-spacing:.12em;font-size:13px;font-weight:800}
+.logo{width:42px;height:42px;border:1px solid rgba(75,220,255,.45);border-radius:13px;
+  display:grid;place-items:center;color:var(--cyan);background:linear-gradient(145deg,rgba(75,220,255,.16),rgba(75,220,255,.025));
+  box-shadow:0 0 25px rgba(75,220,255,.12);font-size:20px}
+.brand small{display:block;color:var(--muted);font-size:9px;letter-spacing:.2em;margin-top:4px;font-weight:600}
+.top-status{display:flex;align-items:center;gap:9px;border:1px solid var(--line);background:rgba(12,26,41,.6);
+  border-radius:999px;padding:9px 13px;color:#c4d4e2;font-size:11px;letter-spacing:.12em;text-transform:uppercase}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--amber);box-shadow:0 0 12px currentColor;animation:pulse 1.6s infinite}
+.card{border:1px solid var(--line);border-radius:28px;overflow:hidden;background:linear-gradient(145deg,rgba(17,35,54,.92),rgba(8,20,33,.94));
+  box-shadow:0 30px 100px rgba(0,0,0,.38),inset 0 1px rgba(255,255,255,.04)}
+.hero{display:grid;grid-template-columns:1.12fr .88fr;gap:34px;padding:clamp(26px,5vw,58px);align-items:center}
+.eyebrow{color:var(--cyan);font-size:11px;letter-spacing:.23em;text-transform:uppercase;font-weight:800;display:flex;align-items:center;gap:10px}
+.eyebrow:before{content:"";width:24px;height:1px;background:var(--cyan);box-shadow:0 0 10px var(--cyan)}
+h1{font-size:clamp(38px,6vw,67px);line-height:1.02;letter-spacing:-.055em;margin:20px 0 18px;font-weight:800}
+h1 span{color:var(--cyan);text-shadow:0 0 35px rgba(75,220,255,.18)}
+.lead{font-size:16px;line-height:1.75;color:#b2c3d2;max-width:520px;margin:0}
+.note{margin-top:24px;padding:14px 16px;border-left:2px solid var(--amber);background:rgba(255,189,89,.055);
+  color:#c5d0da;font-size:13px;line-height:1.6;border-radius:0 10px 10px 0}
+.visual{min-height:310px;display:grid;place-items:center;position:relative}
+.orbit{width:min(290px,72vw);aspect-ratio:1;border:1px solid rgba(75,220,255,.22);border-radius:50%;position:relative;
+  display:grid;place-items:center;box-shadow:0 0 65px rgba(75,220,255,.07),inset 0 0 55px rgba(75,220,255,.04)}
+.orbit:before,.orbit:after{content:"";position:absolute;inset:18px;border:1px dashed rgba(75,220,255,.23);border-radius:50%;animation:spin 24s linear infinite}
+.orbit:after{inset:43px;border-style:solid;border-color:rgba(255,189,89,.22);animation:spin 18s linear infinite reverse}
+.core{width:116px;height:116px;border-radius:30px;display:grid;place-items:center;position:relative;z-index:2;
+  background:linear-gradient(145deg,#143a50,#0c2234);border:1px solid rgba(75,220,255,.4);
+  box-shadow:0 0 45px rgba(75,220,255,.16),inset 0 0 24px rgba(75,220,255,.08);font-size:46px;
+  animation:coreFloat 4s ease-in-out infinite,coreGlow 3s ease-in-out infinite}
+.gear{display:inline-block;animation:gearTurn 14s linear infinite;text-shadow:0 0 18px rgba(75,220,255,.55)}
+.orbit:before{animation:spin 24s linear infinite,orbitPulse 5s ease-in-out infinite}
+.orbit:after{animation:spin 18s linear infinite reverse}
+.orbit-label{position:absolute;bottom:5px;left:50%;transform:translateX(-50%);white-space:nowrap;
+  color:#6f8ba2;font-size:9px;letter-spacing:.25em;text-transform:uppercase}
+.scanline{position:absolute;inset:16%;border-radius:50%;overflow:hidden;pointer-events:none;z-index:3}
+.scanline:after{content:"";position:absolute;left:0;right:0;height:30%;top:-35%;
+  background:linear-gradient(transparent,rgba(75,220,255,.14),transparent);
+  animation:radarScan 4.8s ease-in-out infinite}
+.signal{position:absolute;width:10px;height:10px;border:1px solid var(--cyan);border-radius:50%;
+  animation:signalPing 2.8s ease-out infinite}
+.signal.s1{top:22%;left:18%}.signal.s2{right:13%;bottom:25%;animation-delay:1.2s}
+.spark{position:absolute;width:7px;height:7px;background:var(--amber);border-radius:50%;box-shadow:0 0 14px var(--amber)}
+.spark.one{top:14%;right:18%}.spark.two{bottom:20%;left:12%;background:var(--cyan);box-shadow:0 0 14px var(--cyan)}
+.lower{border-top:1px solid var(--line);padding:24px clamp(26px,5vw,58px) 30px;background:rgba(3,12,21,.25)}
+.lower-head{display:flex;align-items:center;justify-content:space-between;gap:15px;margin-bottom:16px}
+.lower-head strong{font-size:12px;letter-spacing:.15em;text-transform:uppercase}
+#checked{font-size:11px;color:var(--muted)}
+.status-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.status-item{border:1px solid var(--line);background:rgba(14,30,46,.55);border-radius:13px;padding:15px}
+.status-item small{display:block;color:var(--muted);font-size:10px;letter-spacing:.12em;text-transform:uppercase;margin-bottom:9px}
+.status-item b{font-size:13px;font-weight:650}
+.status-item b:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--amber);margin-right:9px;box-shadow:0 0 10px currentColor}
+.status-item.online b:before{background:var(--green)}.status-item.offline b:before{background:var(--red)}
+.actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:22px}
+button{border:0;cursor:pointer;border-radius:11px;padding:13px 19px;font:700 12px inherit;letter-spacing:.06em;transition:.2s}
+.primary{background:var(--cyan);color:#06202b;box-shadow:0 8px 25px rgba(75,220,255,.16)}
+.primary:hover{transform:translateY(-2px);box-shadow:0 12px 30px rgba(75,220,255,.25)}
+.primary:disabled{opacity:.65;cursor:wait;transform:none}
+.secondary{background:transparent;border:1px solid var(--line);color:#b7c8d6}
+.secondary:hover{border-color:rgba(75,220,255,.45);color:var(--cyan)}
+#message{color:var(--muted);font-size:12px}
+.footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:18px 4px;color:#70879a;font-size:10px;letter-spacing:.08em}
+.footer span:last-child{color:#8ba2b6}
+@keyframes pulse{50%{opacity:.35;transform:scale(.78)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes gearTurn{to{transform:rotate(360deg)}}
+@keyframes coreFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
+@keyframes coreGlow{0%,100%{box-shadow:0 0 35px rgba(75,220,255,.12),inset 0 0 20px rgba(75,220,255,.06)}50%{box-shadow:0 0 62px rgba(75,220,255,.28),inset 0 0 28px rgba(75,220,255,.12)}}
+@keyframes orbitPulse{0%,100%{border-color:rgba(75,220,255,.16)}50%{border-color:rgba(75,220,255,.42)}}
+@keyframes radarScan{0%{top:-35%}75%,100%{top:110%}}
+@keyframes signalPing{0%{transform:scale(.2);opacity:.9}100%{transform:scale(5);opacity:0}}
+@keyframes gridDrift{to{background-position:46px 46px}}
+@keyframes scanSweep{0%,15%{transform:translateX(-80%)}70%,100%{transform:translateX(80%)}}
+@keyframes floatParticle{0%,100%{transform:translate3d(0,0,0);opacity:.2}50%{transform:translate3d(24px,-42px,0);opacity:.85}}
+@media(max-width:720px){
+ .hero{grid-template-columns:1fr;gap:8px}.visual{min-height:250px;grid-row:1}
+ .orbit{width:220px}.core{width:94px;height:94px;font-size:38px}
+ h1{font-size:clamp(42px,12vw,60px)}.status-grid{grid-template-columns:1fr}
+ .topbar{align-items:flex-start}.top-status{font-size:9px;padding:8px 10px}
+}
+@media(prefers-reduced-motion:reduce){
+ *,*:before,*:after{animation:none!important;scroll-behavior:auto!important;transition:none!important}
+}
+</style>
+</head>
+<body>
+<div class="ambient"></div>
+<div class="particle p1"></div><div class="particle p2"></div>
+<div class="particle p3"></div><div class="particle p4"></div>
+<main class="wrap">
+  <header class="topbar">
+    <div class="brand"><div class="logo">✳</div><div>PMP X<small>MAINTENANCE MANAGEMENT SYSTEM</small></div></div>
+    <div class="top-status"><span class="dot" id="topDot"></span><span id="topStatus">Service interrupted</span></div>
+  </header>
+
+  <section class="card">
+    <div class="hero">
+      <div>
+        <div class="eyebrow">A quick system pause</div>
+        <h1>We’ll be<br>back <span>online.</span></h1>
+        <p class="lead">Our maintenance control room is experiencing a temporary interruption. We’re checking the connection and working to restore access as soon as possible.</p>
+        <div class="note"><strong>While you wait:</strong> Please avoid repeatedly submitting transactions. If you were closing an order, verify its status before trying again.</div>
+      </div>
+      <div class="visual" aria-hidden="true">
+        <div class="orbit">
+          <div class="core"><span class="gear">⚙</span></div>
+          <div class="scanline"></div>
+          <i class="signal s1"></i><i class="signal s2"></i>
+          <i class="spark one"></i><i class="spark two"></i>
+          <div class="orbit-label">System recovery sequence</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="lower">
+      <div class="lower-head"><strong>Live connection check</strong><span id="checked">Not checked yet</span></div>
+      <div class="status-grid">
+        <div class="status-item" id="workerCard"><small>Cloud service</small><b id="workerState">Checking required</b></div>
+        <div class="status-item"><small>Login access</small><b>Temporarily unavailable</b></div>
+        <div class="status-item"><small>Data integrity</small><b>Not assessed by this page</b></div>
+      </div>
+      <div class="actions">
+        <button class="primary" id="retryBtn" type="button">↻ &nbsp; RETRY CONNECTION</button>
+        <button class="secondary" id="homeBtn" type="button">RETURN TO LOGIN</button>
+        <span id="message" role="status" aria-live="polite">Press retry to check the service.</span>
+      </div>
+    </div>
+  </section>
+
+  <footer class="footer"><span>© <span id="year"></span> PMP X · BUILT FOR RELIABILITY</span><span id="clock">--:--:--</span></footer>
+</main>
+<script>
+(() => {
+  // Update this URL if your Cloudflare Worker address changes.
+  const HEALTH_URL = "https://cmms-portal.padmalochanj.workers.dev/";
+  const LOGIN_URL = "./index.html";
+
+  const retryBtn = document.getElementById("retryBtn");
+  const message = document.getElementById("message");
+  const workerCard = document.getElementById("workerCard");
+  const workerState = document.getElementById("workerState");
+  const topStatus = document.getElementById("topStatus");
+  const topDot = document.getElementById("topDot");
+  const checked = document.getElementById("checked");
+
+  document.getElementById("year").textContent = new Date().getFullYear();
+
+  function updateClock(){
+    document.getElementById("clock").textContent =
+      new Intl.DateTimeFormat(undefined,{hour:"2-digit",minute:"2-digit",second:"2-digit"}).format(new Date());
+  }
+  updateClock();
+  setInterval(updateClock,1000);
+
+  async function checkService(){
+    retryBtn.disabled = true;
+    retryBtn.textContent = "CHECKING CONNECTION…";
+    message.textContent = "Contacting the cloud service…";
+    workerCard.classList.remove("online","offline");
+
+    try{
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(),8000);
+      const response = await fetch(HEALTH_URL,{method:"GET",cache:"no-store",signal:controller.signal});
+      clearTimeout(timeout);
+      if(!response.ok) throw new Error("Service returned HTTP " + response.status);
+      const data = await response.json();
+      if(data && data.ok === true){
+        workerCard.classList.add("online");
+        workerState.textContent = "Responding";
+        topStatus.textContent = "Cloud service responding";
+        topDot.style.background = "var(--green)";
+        message.textContent = "Cloud service is reachable. Login may still need attention.";
+      }else{
+        throw new Error("Unexpected health response");
+      }
+    }catch(error){
+      workerCard.classList.add("offline");
+      workerState.textContent = "Not reachable";
+      topStatus.textContent = "Service interrupted";
+      topDot.style.background = "var(--red)";
+      message.textContent = error.name === "AbortError" ? "Connection check timed out. Please try again." : "Could not verify the cloud service. Please try again.";
+    }finally{
+      checked.textContent = "Last checked " + new Date().toLocaleTimeString();
+      retryBtn.disabled = false;
+      retryBtn.textContent = "↻  RETRY CONNECTION";
+    }
+  }
+
+  retryBtn.addEventListener("click",checkService);
+  document.getElementById("homeBtn").addEventListener("click",() => {
+    window.location.href = LOGIN_URL;
+  });
+})();
+</script>
+</body>
+</html>
