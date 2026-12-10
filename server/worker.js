@@ -136,7 +136,7 @@ async function superHandle(env, b, me) {
   if (b.action === 'su_list') {
     const users = [];
     for (const key of [...Object.keys(UNITS), 'mgmt']) for (const [n, a] of Object.entries(await accounts(env, store, key)))
-      users.push({ scope: key, username: n, role: a.role, plants: a.plants || [], fixed: !store.users[key + '/' + n] });
+      users.push({ scope: key, username: n, role: a.role, plants: a.plants || [], profile: (a.rec && a.rec.profile) || {}, fixed: !store.users[key + '/' + n] });
     return { users, imported: store.imported, scopes: [...Object.entries(UNITS).map(([k, u]) => ({ id: k, name: u.name, roles: u.roles.filter(r => r !== 'hod') })), { id: 'mgmt', name: 'Management', roles: ['hod', 'divhead'] }], plants: PLANTS };
   }
   if (b.action === 'su_import') {
@@ -160,7 +160,8 @@ async function superHandle(env, b, me) {
     const roles = scope === 'mgmt' ? ['hod', 'divhead'] : UNITS[scope].roles.filter(r => r !== 'hod'), plants = PLANTS.filter(p => (b.plants || []).includes(p));
     if (!roles.includes(b.role)) throw new Error('Select the user type.');
     if (scope === 'mgmt' && (!plants.length || (b.role === 'hod' && plants.length !== 1))) throw new Error('Tick one plant for an HOD, or one or more for a Division Head.');
-    const extra = { role: b.role, ...(scope === 'mgmt' ? { plants } : {}) };
+    const profile = Object.fromEntries(['name', 'empCode', 'department', 'function'].map(k => [k, String((b.profile || {})[k] || '').trim().slice(0, 60)]));
+    const extra = { role: b.role, ...(scope === 'mgmt' ? { plants, ...(Object.values(profile).some(Boolean) ? { profile } : {}) } : {}) };
     if (b.isNew) {
       if (!/^[A-Za-z][A-Za-z0-9_.-]{2,29}$/.test(name) || name in {}) throw new Error('Username: 3 to 30 letters, numbers, dot, dash or underscore, starting with a letter.');
       for (const k of [...Object.keys(UNITS), 'mgmt', 'super']) if (Object.keys(await accounts(env, store, k)).some(x => x.toLowerCase() === name.toLowerCase())) throw new Error('This username already exists.');
@@ -572,6 +573,10 @@ async function handle(env, b, req, ctx) {
   const acct = (await accounts(env, await getStore(env), me.m ? 'mgmt' : me.key))[me.user];     // removed, reset or edited users are signed out
   if (!acct || ((acct.rec && acct.rec.at) || '') !== me.v || (me.m && !(acct.plants || []).includes(me.key.split(':')[0]))) throw new Error('Session expired. Please sign in again.');
   if (me.key === 'super') return superHandle(env, b, me);
+  if (me.role === 'hod' && b.action === 'profile_get') {          // own profile of an HOD or Division Head
+    const unit = UNITS[me.key.split(':')[0] + ':ops'], saved = acct.rec && acct.rec.profile;
+    return { user: me.user, role: me.m ? acct.role : 'hod', profile: saved || (unit && (await profilesOf({ ...env, F: folderOf(env, unit) }))[me.user]) || {} };
+  }
   if (me.m && b.action === 'select_plant') return mgmtSession(env, me.user, acct, String(b.plant), false);
   if (me.mc && b.action !== 'change_password') throw new Error('Please change your password first.');
   env = { ...env, F: me.m ? '' : folderOf(env, me.unit) };

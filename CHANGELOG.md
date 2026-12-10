@@ -1,5 +1,12 @@
 # Plant Management Portal: Change Log
 
+## 10 Dec 2026 (8)
+- Fixed: HODs could not see their profile. The super admin can enter HOD and Division Head profile details.
+
+## 10 Dec 2026 (7)
+- Fixed: every user was shown as plant HOD.
+- One My Profile page for all users; My Profile and Sign out on every application page.
+
 ## 10 Dec 2026 (6)
 **Sign-in page: one box with username and password** (website only)
 
