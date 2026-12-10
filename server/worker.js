@@ -1,3 +1,5 @@
+// Version 4.11, 10.12.2026
+// admin_add_user: the administrator adds users of the own section; they are stored (password hashed) in the section's users.json
 // Version 4.10, 10.12.2026
 // Files above 1 MB are read in full (git blobs API), so a save can no longer replace a large file with only the new entry
 // Sample passwords are refused at sign-in and as a new password
@@ -66,10 +68,33 @@ const isSample = s => /change[-_ ]?me/i.test(String(s));   // example passwords 
 const pwOk = s => typeof s === 'string' && s.length >= 8 && s.length <= 64 && /[A-Za-z]/.test(s) && /\d/.test(s);
 function tempPw() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; let p; do { p = Array.from(crypto.getRandomValues(new Uint8Array(10)), x => A[x % A.length]).join(''); } while (!pwOk(p)); return p; }
 const usersOf = (env, unit) => { try { return JSON.parse(env[unit.users] || '{}'); } catch (_) { throw new Error('The user list for this section is not valid. Check the ' + unit.users + ' setting in Cloudflare.'); } };
+// Users of a section = the Cloudflare secret plus the users added in the website (users.json entries that carry a role)
+async function allUsers(env, unit) {
+  const out = { ...usersOf(env, unit) };
+  for (const [n, e] of Object.entries(((await read(env, 'users.json')).data || {}).users || {}))
+    if (e.role && !Object.prototype.hasOwnProperty.call(out, n)) out[n] = [null, e.role];
+  return out;
+}
+async function addUser(env, b, me) {
+  if (me.role !== 'admin') throw new Error('Admin access only.');
+  const name = String(b.username || '').trim(), role = String(b.role || '');
+  if (!/^[A-Za-z][A-Za-z0-9_.-]{2,29}$/.test(name) || name in {}) throw new Error('Username: 3 to 30 characters, starting with a letter. Use letters, numbers, dot, dash or underscore.');
+  if (!me.unit.roles.includes(role)) throw new Error('Select the user type.');
+  const temp = tempPw(), entry = await makeEntry(temp, { role, mc: 1, at: new Date().toISOString(), by: me.user });
+  for (let i = 0; i < 4; i++) {
+    const f = await read(env, 'users.json'), d = f.data || { users: {} }; d.users = d.users || {};
+    if ([...Object.keys(usersOf(env, me.unit)), ...Object.keys(d.users)].some(x => x.toLowerCase() === name.toLowerCase())) throw new Error('This username already exists.');
+    d.users[name] = entry;
+    const r = await write(env, 'users.json', d, f.sha, 'user ' + name + ' added by ' + me.user);
+    if (r.ok) return { ok: true, username: name, temp };
+    if (r.status !== 409 && r.status !== 422) throw new Error('GitHub write failed: ' + r.status);
+  }
+  throw new Error('The server is busy. Please try again.');
+}
 async function setPassword(env, username, entryFn) {
   for (let i = 0; i < 4; i++) {
     const f = await read(env, 'users.json'), d = f.data || { users: {} }; d.users = d.users || {};
-    d.users[username] = await entryFn(); const r = await write(env, 'users.json', d, f.sha, 'password ' + username);
+    const role = d.users[username]?.role; d.users[username] = { ...(await entryFn()), ...(role ? { role } : {}) }; const r = await write(env, 'users.json', d, f.sha, 'password ' + username);
     if (r.ok) return; if (r.status !== 409 && r.status !== 422) throw new Error('GitHub write failed: ' + r.status);
   }
   throw new Error('The server is busy. Please try again.');
@@ -78,7 +103,7 @@ async function changePassword(env, b, me) {
   if (!pwOk(b.newPassword)) throw new Error('The new password must be 8 to 64 characters and contain a letter and a number.');
   if (isSample(b.newPassword)) throw new Error('This is a sample password. Choose a different one.');
   if (b.newPassword === b.oldPassword) throw new Error('Choose a password different from the current one.');
-  const users = usersOf(env, me.unit), ov = ((await read(env, 'users.json')).data || {}).users?.[me.user];
+  const users = await allUsers(env, me.unit), ov = ((await read(env, 'users.json')).data || {}).users?.[me.user];
   if (!(ov ? await verifyPw(String(b.oldPassword || ''), ov) : users[me.user] && users[me.user][0] === b.oldPassword)) throw new Error('The current password is wrong.');
   await setPassword(env, me.user, () => makeEntry(b.newPassword, { mc: 0, at: new Date().toISOString(), by: me.user }));
   return { ok: true, token: await issue(env, me.user, me.role, me.key, false) };
@@ -88,12 +113,12 @@ const PROFILE_FIELDS = { name: 60, empCode: 20, department: 60, function: 60 };
 const profilesOf = async env => ((await read(env, 'profiles.json')).data || {}).profiles || {};
 async function profileGet(env, me) {
   const P = await profilesOf(env), out = { user: me.user, role: me.role, profile: P[me.user] || {} };
-  if (me.role === 'admin') { const users = usersOf(env, me.unit); out.users = Object.keys(users).map(u => ({ username: u, role: users[u][1], profile: P[u] || {} })); }
+  if (me.role === 'admin') { const users = await allUsers(env, me.unit); out.users = Object.keys(users).map(u => ({ username: u, role: users[u][1], profile: P[u] || {} })); }
   return out;
 }
 async function profileSave(env, b, me) {
   if (me.role !== 'admin') throw new Error('Admin access only.');
-  if (!Object.prototype.hasOwnProperty.call(usersOf(env, me.unit), b.username)) throw new Error('Unknown user.');
+  if (!Object.prototype.hasOwnProperty.call(await allUsers(env, me.unit), b.username)) throw new Error('Unknown user.');
   const src = b.profile || {}, prof = {}; for (const k of Object.keys(PROFILE_FIELDS)) prof[k] = String(src[k] == null ? '' : src[k]).trim().slice(0, PROFILE_FIELDS[k]);
   for (let i = 0; i < 4; i++) {
     const f = await read(env, 'profiles.json'), d = f.data || { profiles: {} }; d.profiles = d.profiles || {};
@@ -106,12 +131,12 @@ async function profileSave(env, b, me) {
 }
 async function adminUsers(env, me) {
   if (me.role !== 'admin') throw new Error('Admin access only.');
-  const users = usersOf(env, me.unit), ov = ((await read(env, 'users.json')).data || {}).users || {};
-  return { users: Object.keys(users).map(u => ({ username: u, role: users[u][1], custom: !!ov[u], mustChange: !!(ov[u] && ov[u].mc) })) };
+  const users = await allUsers(env, me.unit), ov = ((await read(env, 'users.json')).data || {}).users || {};
+  return { roles: me.unit.roles, users: Object.keys(users).map(u => ({ username: u, role: users[u][1], custom: !!ov[u], mustChange: !!(ov[u] && ov[u].mc) })) };
 }
 async function adminReset(env, b, me) {
   if (me.role !== 'admin') throw new Error('Admin access only.');
-  if (!Object.prototype.hasOwnProperty.call(usersOf(env, me.unit), b.username)) throw new Error('Unknown user.');
+  if (!Object.prototype.hasOwnProperty.call(await allUsers(env, me.unit), b.username)) throw new Error('Unknown user.');
   const temp = tempPw();
   await setPassword(env, b.username, () => makeEntry(temp, { mc: 1, at: new Date().toISOString(), by: me.user }));
   return { ok: true, username: b.username, temp };
@@ -141,7 +166,7 @@ async function login(env, plant, section, u, p, ip) {
   const key = plant + ':' + section, unit = Object.prototype.hasOwnProperty.call(UNITS, key) && UNITS[key];
   if (!unit) throw new Error('Choose a valid plant and section.');
   if (!env[unit.users]) throw new Error('This section is not set up yet.');
-  const users = usersOf(env, unit), E = { ...env, F: folderOf(env, unit) }, fk = 'fail:' + key + ':' + String(u).toLowerCase().slice(0, 40), ik = 'failip:' + (ip || 'unknown');
+  const E = { ...env, F: folderOf(env, unit) }, users = await allUsers(E, unit), fk = 'fail:' + key + ':' + String(u).toLowerCase().slice(0, 40), ik = 'failip:' + (ip || 'unknown');
   const fails = await failCount(env, fk), ipFails = await failCount(env, ik);
   if (fails >= 5 || ipFails >= 30) throw new Error('Too many wrong attempts. Try again in 10 minutes.');   // no "why": not logged to GitHub
   const bad = async why => { await failAdd(env, fk, fails + 1); await failAdd(env, ik, ipFails + 1); throw Object.assign(new Error('Wrong username or password'), { why }); };
@@ -477,6 +502,7 @@ async function handle(env, b, req, ctx) {
   }
   if (b.action === 'admin_users') return adminUsers(env, me);
   if (b.action === 'admin_reset_password') return adminReset(env, b, me);
+  if (b.action === 'admin_add_user') return addUser(env, b, me);
   // Profiles are shared across Electrical, Mechanical and Operation; each section stores its own profiles.json.
   if (b.action === 'profile_get') return profileGet(env, me);
   if (b.action === 'profile_save') return profileSave(env, b, me);

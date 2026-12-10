@@ -1,5 +1,9 @@
 # Plant Management Portal: Change Log
 
+## 10 Dec 2026 (3)
+**Add user button for administrators** (Worker 4.11, new website files)
+- The administrator adds a user with a username and user type. A temporary password is shown once and must be changed at first sign-in.
+
 ## 10 Dec 2026 (2)
 **Safety fixes** (Worker 4.10)
 - Files above 1 MB are read in full before saving.
