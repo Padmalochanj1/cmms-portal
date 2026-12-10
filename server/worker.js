@@ -1,3 +1,5 @@
+// Version 5.1, 10.12.2026
+// Sign-in without choosing plant and section; new usernames are unique across all plants
 // Version 5.0, 10.12.2026
 // Central user list (central-users.json), super admin, HOD and Division Head sign-in, one USERS variable
 // Version 4.11, 10.12.2026
@@ -161,7 +163,7 @@ async function superHandle(env, b, me) {
     const extra = { role: b.role, ...(scope === 'mgmt' ? { plants } : {}) };
     if (b.isNew) {
       if (!/^[A-Za-z][A-Za-z0-9_.-]{2,29}$/.test(name) || name in {}) throw new Error('Username: 3 to 30 letters, numbers, dot, dash or underscore, starting with a letter.');
-      if (Object.keys(await accounts(env, store, scope)).some(x => x.toLowerCase() === name.toLowerCase())) throw new Error('This username already exists.');
+      for (const k of [...Object.keys(UNITS), 'mgmt', 'super']) if (Object.keys(await accounts(env, store, k)).some(x => x.toLowerCase() === name.toLowerCase())) throw new Error('This username already exists.');
       const temp = tempPw(), entry = await makeEntry(temp, { mc: 1, at, by: me.user });
       await saveStore(env, d => { if (d.users[id]) throw new Error('This username already exists.'); d.users[id] = { ...entry, ...extra }; }, 'add ' + id);
       return { temp };
@@ -234,23 +236,31 @@ async function failAdd(env, k, n) {
   MEM.set(k, { n, until: Date.now() + WINDOW * 1000 });
   try { if (env.KV) await env.KV.put(k, String(n), { expirationTtl: WINDOW }); } catch (_) {}
 }
+// Sign-in by username and password only. If both match more than one section, the website asks which one.
 async function login(env, plant, section, u, p, ip) {
-  const key = plant === 'super' || plant === 'mgmt' ? plant : plant + ':' + section, unit = own(UNITS, key) ? UNITS[key] : null;
-  if (!unit && key !== 'super' && key !== 'mgmt') throw new Error('Choose a valid plant and section.');
-  const fk = 'fail:' + key + ':' + String(u).toLowerCase().slice(0, 40), ik = 'failip:' + (ip || 'unknown');
+  u = String(u || ''); p = String(p || '');
+  const fk = 'fail:' + u.toLowerCase().slice(0, 40), ik = 'failip:' + (ip || 'unknown');
   const fails = await failCount(env, fk), ipFails = await failCount(env, ik);
   if (fails >= 5 || ipFails >= 30) throw new Error('Too many wrong attempts. Try again in 10 minutes.');
   const bad = async why => { await failAdd(env, fk, fails + 1); await failAdd(env, ik, ipFails + 1); throw Object.assign(new Error('Wrong username or password'), { why }); };
-  const a = (await accounts(env, await getStore(env), key))[u];
-  if (!a) return bad('unknown user');
-  if (!(await checkPw(a, p))) return bad('wrong password');
+  const store = await getStore(env), found = [], ok = [];
+  for (const k of [...Object.keys(UNITS), 'mgmt', 'super']) {
+    const a = (await accounts(env, store, k))[u]; if (!a) continue;
+    found.push(k); if (await checkPw(a, p)) ok.push([k, a]);
+  }
+  if (!found.length) return bad('unknown user');
+  if (!ok.length) return bad('wrong password');
   if (isSample(p)) throw Object.assign(new Error('This sample password is blocked. Ask the administrator to set a new password.'), { why: 'sample password' });
-  const mc = !!(a.rec && a.rec.mc);
+  const asked = plant === 'mgmt' || plant === 'super' ? plant : plant + ':' + section;
+  const hit = plant ? ok.find(x => x[0] === asked) : ok.length === 1 ? ok[0] : null;
+  if (!hit) return { choices: ok.map(([k]) => ({ plant: k.split(':')[0], section: k.split(':')[1] || 'all', name: k === 'mgmt' ? 'Management' : k === 'super' ? 'Super Admin' : UNITS[k].name })) };
+  const [key, a] = hit, mc = !!(a.rec && a.rec.mc);
   if (key === 'mgmt') return mgmtSession(env, u, a, '', mc);
   if (key === 'super') return { token: await issue(env, u, 'superadmin', 'super'), user: u, role: 'superadmin', unit: 'Super Admin', name: '' };
+  const unit = UNITS[key], [pl, sec] = key.split(':');
   if (!unit.roles.includes(a.role)) throw Object.assign(new Error('This user has no valid role.'), { why: 'no valid role' });
   const name = ((await profilesOf({ ...env, F: folderOf(env, unit) }))[u] || {}).name || '';
-  return { token: await issue(env, u, a.role, key, mc, a.rec && a.rec.at), user: u, role: a.role, unit: unit.name, name, mustChange: mc };
+  return { token: await issue(env, u, a.role, key, mc, a.rec && a.rec.at), user: u, role: a.role, unit: unit.name, name, mustChange: mc, plant: pl, section: sec };
 }
 const gh = (env, method, path, body) => fetch('https://api.github.com/repos/' + env.GH_REPO + '/contents/' + path, { method, body: body && JSON.stringify(body),
   headers: { Authorization: 'Bearer ' + env.GH_TOKEN, Accept: 'application/vnd.github+json', 'User-Agent': 'cmms-worker', 'X-GitHub-Api-Version': '2022-11-28' } });
@@ -541,12 +551,12 @@ async function logLogin(env, entry) {
 }
 async function loginLogged(env, b, req, ctx) {
   const clean = (x, n) => String(x == null ? '' : x).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
-  const h = req && req.headers, base = { plant: clean(b.plant || 'coal-washery', 40), section: clean(b.section || 'ei', 20), user: clean(b.username, 40),
+  const h = req && req.headers, base = { plant: clean(b.plant, 40), section: clean(b.section, 20), user: clean(b.username, 40),
     ip: h ? clean(h.get('CF-Connecting-IP'), 45) : '', country: req && req.cf ? clean(req.cf.country, 4) : '', ua: h ? clean(h.get('User-Agent'), 140) : '' };
   const put = e => { const p = logLogin(env, { ...base, ...e }); if (ctx && ctx.waitUntil) ctx.waitUntil(p); return p; };
   try {
-    const r = await login(env, b.plant || 'coal-washery', b.section || 'ei', b.username, b.password, base.ip);
-    await put({ result: 'success', role: r.role, unit: r.unit, mustChange: !!r.mustChange });
+    const r = await login(env, b.plant || '', b.section || '', b.username, b.password, base.ip);
+    if (!r.choices) await put({ result: 'success', role: r.role, unit: r.unit, mustChange: !!r.mustChange });
     return r;
   } catch (x) {
     if (x && x.why === 'unknown user') console.log('failed sign-in, unknown user', base.ip);   // Cloudflare log only

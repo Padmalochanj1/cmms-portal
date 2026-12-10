@@ -14,13 +14,19 @@ const show=()=>{const u=sessionStorage.cmmsUser;setTimeout(switcher);$("#login")
  $("#unitTag").hidden=!u;if(u){$("#who").textContent=sessionStorage.cmmsName||u;$("#unitTag").textContent=sessionStorage.cmmsUnit}title();
  document.querySelectorAll("[data-sec]").forEach(a=>{const role=sessionStorage.cmmsRole;a.hidden=a.dataset.sec!==((sessionStorage.cmmsSection||"ei")==="mech"?"ei":(sessionStorage.cmmsSection||"ei"))||(a.dataset.roles&&!a.dataset.roles.split(",").includes(role))||(a.hasAttribute("data-admin")&&role!=="admin")});
  document.querySelectorAll("[data-opsview]").forEach(a=>{const s=sessionStorage.cmmsSection,p=P.find(x=>x.id===sessionStorage.cmmsPlant);a.hidden=!(u&&p&&p.sections.some(x=>x.id==="ops"));a.setAttribute("href",s==="hod"?"pages/ops.html?sec=ops#dashboard":s==="ops"?"pages/ops.html#dashboard":"pages/ops.html?view=1#dashboard")})};
+const picked=()=>{const a=$("#acc");if(!a)return{};const[plant,section]=a.value.split(":");return{plant,section}};
+const choose=list=>{let a=$("#acc");if(!a){a=document.createElement("select");a.id="acc";a.setAttribute("aria-label","Open as");$("#go").before(a)}a.innerHTML=list.map(c=>`<option value="${c.plant}:${c.section}">${e(c.name)}</option>`).join("");$("#err").textContent="Your sign-in works for more than one section. Choose one and sign in again."};
+$("#u").addEventListener("input",()=>{const a=$("#acc");if(a)a.remove()});
+for(const id of["#pl","#sc"]){const x=$(id);(x.closest("label")||x).style.display="none";const l=document.querySelector(`label[for="${x.id}"]`);if(l)l.style.display="none"}
 $("#lf").onsubmit=async ev=>{ev.preventDefault();$("#go").disabled=true;$("#err").textContent="";
  try{let r,j;
   if(!/^https:\/\//i.test(C.url||""))throw new Error("The server address is not set. Open js/config.js and paste your Worker address (it starts with https://).");
-  try{r=await fetch(C.url,{method:"POST",body:JSON.stringify({action:"login",plant:$("#pl").value,section:$("#sc").value,username:$("#u").value.trim(),password:$("#p").value})})}
+  try{r=await fetch(C.url,{method:"POST",body:JSON.stringify({action:"login",...picked(),username:$("#u").value.trim(),password:$("#p").value})})}
   catch(_){throw new Error("Cannot reach the server. Check the URL in config.js and your network connection.")}
   try{j=await r.json()}catch(_){throw new Error("The server sent an unexpected reply (HTTP "+r.status+"). Check the Worker address in js/config.js, and that the Worker is deployed.")}
   if(j.error)throw new Error(j.error);
+  if(j.choices){choose(j.choices);$("#go").disabled=false;return}
+  const ac=$("#acc");if(ac)ac.remove();if(j.plant){$("#pl").value=j.plant;secs();if(j.section)$("#sc").value=j.section}
   sessionStorage.cmmsToken=j.token;sessionStorage.cmmsUser=j.user;if(j.role==="superadmin"){$("#p").value="";location.href="pages/super.html";return}sessionStorage.cmmsPlants=(j.plants||[]).join();const hod=j.role==="hod";sessionStorage.cmmsRole=j.role;sessionStorage.cmmsUnit=hod?cur()[0].name+" HOD":j.unit;sessionStorage.cmmsPlant=j.plant||$("#pl").value;if(j.plant)sessionStorage.cmmsUnit=pname(j.plant)+" HOD";sessionStorage.cmmsName=j.name||"";sessionStorage.cmmsMust=j.mustChange?"1":"";sessionStorage.cmmsSection=hod?"hod":$("#sc").value;$("#p").value="";show()}
  catch(x){$("#err").textContent=x.message}
  $("#go").disabled=false};
