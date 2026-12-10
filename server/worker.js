@@ -1,3 +1,5 @@
+// Version 5.0, 10.12.2026
+// Central user list (central-users.json), super admin, HOD and Division Head sign-in, one USERS variable
 // Version 4.11, 10.12.2026
 // admin_add_user: the administrator adds users of the own section; they are stored (password hashed) in the section's users.json
 // Version 4.10, 10.12.2026
@@ -52,61 +54,130 @@ async function who(env, t) {
   const o = JSON.parse(dec.decode(unb64(p.replace(/-/g, '+').replace(/_/g, '/'))));
   if (o.exp < Date.now()) throw new Error('Session expired. Please sign in again.');
   const key = o.k || 'coal-washery:ei';
-  return { user: o.u, role: o.r, key, mc: !!o.mc, unit: UNITS[key] };
+  return { user: o.u, role: o.r, key, mc: !!o.mc, v: o.v || '', m: !!o.m, unit: o.m ? { type: 'ops', hodSections: ['ei', 'mech', 'ops'] } : UNITS[key] };
 }
-async function issue(env, u, role, key, mc) {
-  const payload = b64u(enc.encode(JSON.stringify({ u, r: role, k: key, mc: mc ? 1 : 0, exp: Date.now() + 216e5 })));   // session lasts 6 hours
+async function issue(env, u, role, key, mc, v, m) {
+  const payload = b64u(enc.encode(JSON.stringify({ u, r: role, k: key, mc: mc ? 1 : 0, v: v || '', m: m ? 1 : 0, exp: Date.now() + 216e5 })));   // session lasts 6 hours
   return payload + '.' + await sign(env, payload);
 }
 // ---------- Passwords: the Cloudflare secret holds the first password; a changed or reset password is stored hashed in users.json
 const PBKDF2_ITER = 10000;
 const unb64u = s => unb64(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4));
 async function hashPw(pw, salt, iter) { const k = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveBits']); return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, k, 256)); }
-async function makeEntry(pw, extra) { const salt = crypto.getRandomValues(new Uint8Array(16)); return { s: b64u(salt), h: b64u(await hashPw(pw, salt, PBKDF2_ITER)), i: PBKDF2_ITER, ...extra }; }
+async function makeEntry(pw, extra, iter = PBKDF2_ITER) { const salt = crypto.getRandomValues(new Uint8Array(16)); return { s: b64u(salt), h: b64u(await hashPw(pw, salt, iter)), i: iter, ...extra }; }
 const verifyPw = async (pw, e) => b64u(await hashPw(pw, unb64u(e.s), e.i)) === e.h;
 const isSample = s => /change[-_ ]?me/i.test(String(s));   // example passwords are public, so they are never accepted
 const pwOk = s => typeof s === 'string' && s.length >= 8 && s.length <= 64 && /[A-Za-z]/.test(s) && /\d/.test(s);
 function tempPw() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; let p; do { p = Array.from(crypto.getRandomValues(new Uint8Array(10)), x => A[x % A.length]).join(''); } while (!pwOk(p)); return p; }
-const usersOf = (env, unit) => { try { return JSON.parse(env[unit.users] || '{}'); } catch (_) { throw new Error('The user list for this section is not valid. Check the ' + unit.users + ' setting in Cloudflare.'); } };
-// Users of a section = the Cloudflare secret plus the users added in the website (users.json entries that carry a role)
-async function allUsers(env, unit) {
-  const out = { ...usersOf(env, unit) };
-  for (const [n, e] of Object.entries(((await read(env, 'users.json')).data || {}).users || {}))
-    if (e.role && !Object.prototype.hasOwnProperty.call(out, n)) out[n] = [null, e.role];
-  return out;
+// ---------- Users. USERS variable: {"super":{name:[password,"superadmin"]}, plant:{section:{name:[password,role]}}}. Everyone else: central-users.json
+const json = (env, v) => { try { return JSON.parse(env[v] || '{}'); } catch (_) { throw new Error('Check the ' + v + ' setting in Cloudflare.'); } };
+const isNew = U => Object.keys(U).length > 0 && Object.values(U).every(v => !Array.isArray(v));
+const keyOf = unit => Object.keys(UNITS).find(k => UNITS[k] === unit);
+const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const superList = env => ({ ...(isNew(json(env, 'USERS')) ? json(env, 'USERS').super : {}), ...json(env, 'SUPERADMIN') });
+function secretUsers(env, key, imported) {
+  const U = json(env, 'USERS'), [p, s] = key.split(':'), v = UNITS[key].users, fresh = isNew(U);
+  const old = imported ? {} : v === 'USERS' ? (fresh ? {} : U) : json(env, v);
+  return { ...old, ...((fresh && U[p] && U[p][s]) || {}) };
 }
-async function addUser(env, b, me) {
-  if (me.role !== 'admin') throw new Error('Admin access only.');
-  const name = String(b.username || '').trim(), role = String(b.role || '');
-  if (!/^[A-Za-z][A-Za-z0-9_.-]{2,29}$/.test(name) || name in {}) throw new Error('Username: 3 to 30 characters, starting with a letter. Use letters, numbers, dot, dash or underscore.');
-  if (!me.unit.roles.includes(role)) throw new Error('Select the user type.');
-  const temp = tempPw(), entry = await makeEntry(temp, { role, mc: 1, at: new Date().toISOString(), by: me.user });
+const getStore = async env => (await read({ ...env, F: '' }, 'central-users.json')).data || { imported: false, users: {} };
+async function saveStore(env, change, msg) {
+  const E = { ...env, F: '' };
   for (let i = 0; i < 4; i++) {
-    const f = await read(env, 'users.json'), d = f.data || { users: {} }; d.users = d.users || {};
-    if ([...Object.keys(usersOf(env, me.unit)), ...Object.keys(d.users)].some(x => x.toLowerCase() === name.toLowerCase())) throw new Error('This username already exists.');
-    d.users[name] = entry;
-    const r = await write(env, 'users.json', d, f.sha, 'user ' + name + ' added by ' + me.user);
-    if (r.ok) return { ok: true, username: name, temp };
+    const f = await read(E, 'central-users.json'), d = f.data || { imported: false, users: {} };
+    await change(d);
+    const r = await write(E, 'central-users.json', d, f.sha, msg); if (r.ok) return;
     if (r.status !== 409 && r.status !== 422) throw new Error('GitHub write failed: ' + r.status);
   }
   throw new Error('The server is busy. Please try again.');
 }
-async function setPassword(env, username, entryFn) {
-  for (let i = 0; i < 4; i++) {
-    const f = await read(env, 'users.json'), d = f.data || { users: {} }; d.users = d.users || {};
-    const role = d.users[username]?.role; d.users[username] = { ...(await entryFn()), ...(role ? { role } : {}) }; const r = await write(env, 'users.json', d, f.sha, 'password ' + username);
-    if (r.ok) return; if (r.status !== 409 && r.status !== 422) throw new Error('GitHub write failed: ' + r.status);
+async function accounts(env, store, key) {
+  const out = Object.create(null);
+  if (key === 'super') { for (const [n, v] of Object.entries(superList(env))) out[n] = { pw: v[0], role: 'superadmin' }; return out; }
+  if (key !== 'mgmt') {
+    for (const [n, v] of Object.entries(secretUsers(env, key, store.imported))) out[n] = { pw: v[0], role: v[1] };
+    if (!store.imported) for (const [n, e] of Object.entries(((await read({ ...env, F: folderOf(env, UNITS[key]) }, 'users.json')).data || {}).users || {})) {
+      if (!out[n] && e.role) out[n] = { role: e.role };
+      if (out[n]) out[n].rec = e;
+    }
   }
-  throw new Error('The server is busy. Please try again.');
+  for (const [id, e] of Object.entries(store.users)) if (id.startsWith(key + '/')) {
+    const n = id.slice(key.length + 1); out[n] = { ...out[n], role: e.role, plants: e.plants, rec: e };
+  }
+  return out;
 }
+const allUsers = async (env, unit) => Object.fromEntries(Object.entries(await accounts(env, await getStore(env), keyOf(unit))).map(([n, a]) => [n, [null, a.role]]));
+async function setPassword(env, key, name, extra, pw) {
+  const a = (await accounts(env, await getStore(env), key))[name]; if (!a) throw new Error('Unknown user.');
+  const entry = await makeEntry(pw, extra);
+  await saveStore(env, d => { d.users[key + '/' + name] = { ...d.users[key + '/' + name], ...entry, role: a.role, ...(a.plants ? { plants: a.plants } : {}) }; }, 'password ' + name);
+  return entry;
+}
+const checkPw = (a, p) => a.rec ? verifyPw(String(p), a.rec) : a.pw === p;
 async function changePassword(env, b, me) {
   if (!pwOk(b.newPassword)) throw new Error('The new password must be 8 to 64 characters and contain a letter and a number.');
   if (isSample(b.newPassword)) throw new Error('This is a sample password. Choose a different one.');
   if (b.newPassword === b.oldPassword) throw new Error('Choose a password different from the current one.');
-  const users = await allUsers(env, me.unit), ov = ((await read(env, 'users.json')).data || {}).users?.[me.user];
-  if (!(ov ? await verifyPw(String(b.oldPassword || ''), ov) : users[me.user] && users[me.user][0] === b.oldPassword)) throw new Error('The current password is wrong.');
-  await setPassword(env, me.user, () => makeEntry(b.newPassword, { mc: 0, at: new Date().toISOString(), by: me.user }));
-  return { ok: true, token: await issue(env, me.user, me.role, me.key, false) };
+  const key = me.m ? 'mgmt' : me.key, a = (await accounts(env, await getStore(env), key))[me.user];
+  if (!a || !(await checkPw(a, String(b.oldPassword || '')))) throw new Error('The current password is wrong.');
+  const e = await setPassword(env, key, me.user, { mc: 0, at: new Date().toISOString(), by: me.user }, b.newPassword);
+  return { ok: true, token: await issue(env, me.user, me.role, me.key, false, e.at, me.m) };
+}
+const PLANTS = ['coal-washery', 'coke-oven', 'rmhs'];
+async function mgmtSession(env, name, a, plant, mc) {
+  const plants = a.plants || [], p = plants.includes(plant) ? plant : plants[0];
+  if (!p) throw new Error('No plant is assigned to this user.');
+  return { token: await issue(env, name, 'hod', p + ':ops', mc, a.rec && a.rec.at, 1), user: name, role: 'hod', plant: p, plants, unit: p, name: '', mustChange: !!mc };
+}
+async function superHandle(env, b, me) {
+  const store = await getStore(env), at = new Date().toISOString();
+  if (b.action === 'su_list') {
+    const users = [];
+    for (const key of [...Object.keys(UNITS), 'mgmt']) for (const [n, a] of Object.entries(await accounts(env, store, key)))
+      users.push({ scope: key, username: n, role: a.role, plants: a.plants || [], fixed: !store.users[key + '/' + n] });
+    return { users, imported: store.imported, scopes: [...Object.entries(UNITS).map(([k, u]) => ({ id: k, name: u.name, roles: u.roles.filter(r => r !== 'hod') })), { id: 'mgmt', name: 'Management', roles: ['hod', 'divhead'] }], plants: PLANTS };
+  }
+  if (b.action === 'su_import') {
+    if (store.imported) throw new Error('Users are already imported.');
+    const add = {}, skipped = [], merged = [];
+    for (const key of Object.keys(UNITS)) for (const [n, a] of Object.entries(await accounts(env, store, key))) {
+      if (!a.rec && isSample(a.pw)) { skipped.push(key + '/' + n); continue; }
+      const rec = a.rec || await makeEntry(String(a.pw), { mc: 1, at }, 1000);      // low count keeps the import within the CPU limit; changed at first sign-in
+      if (a.role === 'hod') {
+        const id = 'mgmt/' + n, p = key.split(':')[0];
+        if (add[id]) { add[id].plants.push(p); merged.push(n); } else add[id] = { ...rec, role: 'hod', plants: [p] };
+      } else add[key + '/' + n] = { ...rec, role: a.role };
+    }
+    await saveStore(env, d => { d.users = { ...add, ...d.users }; d.imported = true; }, 'import users');
+    return { count: Object.keys(add).length, skipped, merged };
+  }
+  const scope = String(b.scope), name = String(b.username || '').trim(), id = scope + '/' + name;
+  if (scope !== 'mgmt' && !own(UNITS, scope)) throw new Error('Choose a section.');
+  const a = (await accounts(env, store, scope))[name];
+  if (b.action === 'su_save') {
+    const roles = scope === 'mgmt' ? ['hod', 'divhead'] : UNITS[scope].roles.filter(r => r !== 'hod'), plants = PLANTS.filter(p => (b.plants || []).includes(p));
+    if (!roles.includes(b.role)) throw new Error('Select the user type.');
+    if (scope === 'mgmt' && (!plants.length || (b.role === 'hod' && plants.length !== 1))) throw new Error('Tick one plant for an HOD, or one or more for a Division Head.');
+    const extra = { role: b.role, ...(scope === 'mgmt' ? { plants } : {}) };
+    if (b.isNew) {
+      if (!/^[A-Za-z][A-Za-z0-9_.-]{2,29}$/.test(name) || name in {}) throw new Error('Username: 3 to 30 letters, numbers, dot, dash or underscore, starting with a letter.');
+      if (Object.keys(await accounts(env, store, scope)).some(x => x.toLowerCase() === name.toLowerCase())) throw new Error('This username already exists.');
+      const temp = tempPw(), entry = await makeEntry(temp, { mc: 1, at, by: me.user });
+      await saveStore(env, d => { if (d.users[id]) throw new Error('This username already exists.'); d.users[id] = { ...entry, ...extra }; }, 'add ' + id);
+      return { temp };
+    }
+    if (!a || !store.users[id]) throw new Error('This account comes from Cloudflare. Import users first, or edit it there.');
+    await saveStore(env, d => { d.users[id] = { ...d.users[id], ...extra, at }; }, 'edit ' + id);
+    return { ok: true };
+  }
+  if (!a) throw new Error('Unknown user.');
+  if (b.action === 'su_reset') { const temp = tempPw(); await setPassword(env, scope, name, { mc: 1, at, by: me.user }, temp); return { temp }; }
+  if (b.action === 'su_remove') {
+    if (!store.imported || a.pw !== undefined) throw new Error('This account is also in a Cloudflare variable. Import users and remove it there first.');
+    await saveStore(env, d => { delete d.users[id]; }, 'remove ' + id);
+    return { ok: true };
+  }
+  throw new Error('Unknown action');
 }
 // ---------- User profiles (Electrical sections only): profiles.json = { profiles: { username: { name, empCode, department, function } } } ----------
 const PROFILE_FIELDS = { name: 60, empCode: 20, department: 60, function: 60 };
@@ -131,14 +202,15 @@ async function profileSave(env, b, me) {
 }
 async function adminUsers(env, me) {
   if (me.role !== 'admin') throw new Error('Admin access only.');
-  const users = await allUsers(env, me.unit), ov = ((await read(env, 'users.json')).data || {}).users || {};
-  return { roles: me.unit.roles, users: Object.keys(users).map(u => ({ username: u, role: users[u][1], custom: !!ov[u], mustChange: !!(ov[u] && ov[u].mc) })) };
+  const all = await accounts(env, await getStore(env), me.key);
+  return { users: Object.entries(all).filter(([, a]) => a.role !== 'admin').map(([n, a]) => ({ username: n, role: a.role, custom: !!a.rec, mustChange: !!(a.rec && a.rec.mc) })) };
 }
 async function adminReset(env, b, me) {
   if (me.role !== 'admin') throw new Error('Admin access only.');
-  if (!Object.prototype.hasOwnProperty.call(await allUsers(env, me.unit), b.username)) throw new Error('Unknown user.');
+  const a = (await accounts(env, await getStore(env), me.key))[b.username];
+  if (!a || a.role === 'admin') throw new Error('Only the super admin can reset this user.');
   const temp = tempPw();
-  await setPassword(env, b.username, () => makeEntry(temp, { mc: 1, at: new Date().toISOString(), by: me.user }));
+  await setPassword(env, me.key, b.username, { mc: 1, at: new Date().toISOString(), by: me.user }, temp);
   return { ok: true, username: b.username, temp };
 }
 // Plant + section units. Add a line here (and a USERS secret) to open a new section, e.g. Operation.
@@ -163,20 +235,22 @@ async function failAdd(env, k, n) {
   try { if (env.KV) await env.KV.put(k, String(n), { expirationTtl: WINDOW }); } catch (_) {}
 }
 async function login(env, plant, section, u, p, ip) {
-  const key = plant + ':' + section, unit = Object.prototype.hasOwnProperty.call(UNITS, key) && UNITS[key];
-  if (!unit) throw new Error('Choose a valid plant and section.');
-  if (!env[unit.users]) throw new Error('This section is not set up yet.');
-  const E = { ...env, F: folderOf(env, unit) }, users = await allUsers(E, unit), fk = 'fail:' + key + ':' + String(u).toLowerCase().slice(0, 40), ik = 'failip:' + (ip || 'unknown');
+  const key = plant === 'super' || plant === 'mgmt' ? plant : plant + ':' + section, unit = own(UNITS, key) ? UNITS[key] : null;
+  if (!unit && key !== 'super' && key !== 'mgmt') throw new Error('Choose a valid plant and section.');
+  const fk = 'fail:' + key + ':' + String(u).toLowerCase().slice(0, 40), ik = 'failip:' + (ip || 'unknown');
   const fails = await failCount(env, fk), ipFails = await failCount(env, ik);
-  if (fails >= 5 || ipFails >= 30) throw new Error('Too many wrong attempts. Try again in 10 minutes.');   // no "why": not logged to GitHub
+  if (fails >= 5 || ipFails >= 30) throw new Error('Too many wrong attempts. Try again in 10 minutes.');
   const bad = async why => { await failAdd(env, fk, fails + 1); await failAdd(env, ik, ipFails + 1); throw Object.assign(new Error('Wrong username or password'), { why }); };
-  if (!Object.prototype.hasOwnProperty.call(users, u)) return bad('unknown user');
-  const ov = ((await read(E, 'users.json')).data || {}).users?.[u];       // set by the user or by the administrator
-  if (!(ov ? await verifyPw(String(p), ov) : users[u][0] === p)) return bad('wrong password');
+  const a = (await accounts(env, await getStore(env), key))[u];
+  if (!a) return bad('unknown user');
+  if (!(await checkPw(a, p))) return bad('wrong password');
   if (isSample(p)) throw Object.assign(new Error('This sample password is blocked. Ask the administrator to set a new password.'), { why: 'sample password' });
-  if (unit.roles && !unit.roles.includes(users[u][1])) throw Object.assign(new Error('This user has no valid role. Use one of: ' + unit.roles.join(', ') + '.'), { why: 'no valid role' });
-  const name = ((await profilesOf(E))[u] || {}).name || '';
-  return { token: await issue(env, u, users[u][1], key, ov && ov.mc), user: u, role: users[u][1], unit: unit.name, name, mustChange: !!(ov && ov.mc) };
+  const mc = !!(a.rec && a.rec.mc);
+  if (key === 'mgmt') return mgmtSession(env, u, a, '', mc);
+  if (key === 'super') return { token: await issue(env, u, 'superadmin', 'super'), user: u, role: 'superadmin', unit: 'Super Admin', name: '' };
+  if (!unit.roles.includes(a.role)) throw Object.assign(new Error('This user has no valid role.'), { why: 'no valid role' });
+  const name = ((await profilesOf({ ...env, F: folderOf(env, unit) }))[u] || {}).name || '';
+  return { token: await issue(env, u, a.role, key, mc, a.rec && a.rec.at), user: u, role: a.role, unit: unit.name, name, mustChange: mc };
 }
 const gh = (env, method, path, body) => fetch('https://api.github.com/repos/' + env.GH_REPO + '/contents/' + path, { method, body: body && JSON.stringify(body),
   headers: { Authorization: 'Bearer ' + env.GH_TOKEN, Accept: 'application/vnd.github+json', 'User-Agent': 'cmms-worker', 'X-GitHub-Api-Version': '2022-11-28' } });
@@ -484,9 +558,13 @@ const HOD_READ = ['load', 'range', 'history', 'compliance_range', 'reliability_r
 async function handle(env, b, req, ctx) {
   if (b.action === 'login') return loginLogged(env, b, req, ctx);
   let me = await who(env, b.token);
-  if (!me.unit) throw new Error('Session expired. Please sign in again.');
+  if (!me.unit && me.key !== 'super') throw new Error('Session expired. Please sign in again.');
+  const acct = (await accounts(env, await getStore(env), me.m ? 'mgmt' : me.key))[me.user];     // removed, reset or edited users are signed out
+  if (!acct || ((acct.rec && acct.rec.at) || '') !== me.v || (me.m && !(acct.plants || []).includes(me.key.split(':')[0]))) throw new Error('Session expired. Please sign in again.');
+  if (me.key === 'super') return superHandle(env, b, me);
+  if (me.m && b.action === 'select_plant') return mgmtSession(env, me.user, acct, String(b.plant), false);
   if (me.mc && b.action !== 'change_password') throw new Error('Please change your password first.');
-  env = { ...env, F: folderOf(env, me.unit) };
+  env = { ...env, F: me.m ? '' : folderOf(env, me.unit) };
   if (me.role === 'mgmt' && me.unit.type !== 'ops' && ['closure', 'measurement', 'notif_add'].includes(b.action)) throw new Error('Management users have view-only access.');
   if (b.action === 'change_password') return changePassword(env, b, me);
   if (me.role === 'hod') {                        // HOD (a user type of the Operation section): the sections of the plant, read only, as a management user of the section asked for
@@ -502,7 +580,6 @@ async function handle(env, b, req, ctx) {
   }
   if (b.action === 'admin_users') return adminUsers(env, me);
   if (b.action === 'admin_reset_password') return adminReset(env, b, me);
-  if (b.action === 'admin_add_user') return addUser(env, b, me);
   // Profiles are shared across Electrical, Mechanical and Operation; each section stores its own profiles.json.
   if (b.action === 'profile_get') return profileGet(env, me);
   if (b.action === 'profile_save') return profileSave(env, b, me);

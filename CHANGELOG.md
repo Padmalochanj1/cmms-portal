@@ -1,5 +1,10 @@
 # Plant Management Portal: Change Log
 
+## 10 Dec 2026 (4)
+**Central users, super admin, HOD and Division Head** (Worker 5.0, new website files)
+- Super admin manages users of all plants. Section admins only reset passwords of non-admin users.
+- HOD and Division Head sign in through Management. One USERS variable.
+
 ## 10 Dec 2026 (3)
 **Add user button for administrators** (Worker 4.11, new website files)
 - The administrator adds a user with a username and user type. A temporary password is shown once and must be changed at first sign-in.
