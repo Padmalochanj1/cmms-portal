@@ -2,16 +2,48 @@
 
 Worker = the Cloudflare file `worker.js`. Where a change needs a new Worker, the version is shown.
 
-## 9 Dec 2026
-**Scheduling method in Admin > Maintenance scheduling** (website only, no Worker change)
-- New drop-down "Scheduling method": **By day** (all equipment of a location is due on the day assigned to the location) or **Levelled workload** (areas in sequence, about the same number of orders every day). The admin chooses one, picks the effective date, presses Preview (before/after numbers and charts) and Apply and save.
-- Either method can be applied again later, in any order. Orders before the effective date stay as they are; around a change no second order of the same kind is created right after the last one. The file keeps the history in `settings.sched` (list of `{from, mode}`); older files with only `balanceFrom` are read as "Levelled workload from that date".
-- Applying a method with an effective date earlier than a change already planned replaces that planned change (the admin is asked first). The effective date must be after today.
+## 28 Nov 2026 (4)
+**Operation dashboard: coloured top tiles** (new website files; the Worker is unchanged)
+- The tiles at the top of the Operation dashboard (Coke Oven and Coal Washery) now take the colour of the section and charts they open, the same colours as the charts of that section (for example Production green, Stock blue, Dispatch orange, Quality violet, Delay red). Each section heading below has a bar of the same colour. Clicking a tile still jumps to its section.
+
+## 28 Nov 2026 (3)
+**Analytics: targets, trends, bad actors, work mix, CSV** (new website files; the Worker is unchanged)
+- **Trends** (Yearly): MTTR, MTBF, availability and failures month by month, for all areas or one area, with a dashed target line. Points that miss the target are red. The administrator sets the targets (MTTR maximum, MTBF minimum, availability minimum) and the repeat failure rule; they are stored in the portal data (`master.json`, settings) and every table of the page shows a figure that misses its target in red.
+- **Bad actors:** top 10 equipment by downtime and by failures, a ranked list with MTTR and MTBF, and a **repeat failure** flag (default: 3 or more failures within 30 days), with a filter to show only those.
+- **Work mix:** breakdown notifications, attention action orders, corrective (CM) orders and other additional orders per area, and how many orders are not closed.
+- **Download CSV:** the period's area table, equipment table and the list of failures as a file for Excel. **Print** gives the printable page as before.
+- **HOD overview:** every maintenance card now also shows the MTTR and MTBF of the month so far.
+
+## 28 Nov 2026 (2)
+**MTTR / MTBF page renamed Analytics, with an area view** (new website files; the Worker is unchanged)
+- The tab, the landing tile, the HOD overview link and the printed heading now say **Analytics**. The page address (`#reliability`) is unchanged, so saved links still work.
+- New switch **By equipment / By area**. The area view compares all areas (failures, downtime, MTTR and MTBF as bars, longest repair and shortest MTBF first), lists them with share of downtime and availability, and has an **Area detail** selector: KPIs of the chosen area, its month by month figures (Yearly) and its equipment.
+- Same period, operating hours and failure sources as before; the figures of an area use the same formulas as the overview.
+
+## 28 Nov 2026
+**Operation Dashboard link for every user of the plant** (Worker 4.9, new website files)
+- After sign-in, every user of Coal Washery and Coke Oven (Electrical, Mechanical, Operation and HOD) sees a tile **Operation Dashboard**. Electrical and Mechanical users get the Dashboard page only, view only: no entry, reports or settings, whatever their role in their own section. Operation users and HODs open the Operation dashboard of their own access. RMHS has no Operation section, so it shows no tile.
+- Worker: `dpr_load` with `sec: "ops"` is now answered for Electrical and Mechanical users, read only. Every other Operation action is still refused for them.
+
+## 27 Nov 2026 (3)
+**E&I renamed to Electrical** (Worker 4.8, new website files)
+- The section is now called "Electrical" everywhere it is shown: sign-in section list, page headings and titles, the HOD overview, and the unit names the Worker reports (Coal Washery Electrical, Coke Oven Electrical, RMHS Electrical). Internal names (section id `ei`, data folders `*-ei/`, secrets `USERS_*_EI`) are unchanged, so no data or secret has to be moved.
+- Worker: login-log entries written from now on use the new unit names. Older log lines keep "E&I".
+
+## 27 Nov 2026 (2)
+**Coal Washery Operation: Daily Production Report and dashboard** (Worker 4.7, new website files)
+- Coal Washery now has the same Operation section as Coke Oven: Dashboard, Daily entry, Reports and Settings, built from `Coal_Washery_DPR_-NOVEMBER-2026.xlsx` (new files `pages/cw-ops.html`, `js/cw-schema.js`, `js/cw-dpr.js`, `js/cw-xlsx.js`). Roles: Administrator, Data Entry, Management and HOD.
+- **Dashboard:** Production and Process are the first two sections. Production: raw coal charged, clean coal, middlings / rejects, month to date. Process: clean coal yield (moisture adjusted), process loss and balancing, feed rate, magnetite and anionic, running time. Then raw coal receipt and stock, clean coal and middlings stock and despatch, power and water, quality (raw coal, clean coal, middlings) and the delay report.
+- **Daily entry** follows the Excel columns (Raw Coal Charged, Production, Yield, Chemicals, Utility, Down time, Quality) and adds the stock sheets (RM Daywise: receiving and interunit transfer; FG Daywise: clean coal and middlings despatch). Stocks carry from day to day. "Upload DPR Excel" reads one date from the workbook (sheets DPR, RM Daywise, FG Daywise).
+- Settings: raw coal capacity per day (0 = not set), standard running minutes, process loss % (0.5) and magnetite factor (1.19).
+- Setup: `USERS_COAL_WASHERY_OPS` now holds the Operation users of all roles (admin, entry, mgmt, hod). Data folder `coal-washery-ops/` in the data repo; the files `settings.json` and `data/2026-11.json` (the 25 days of November from the sheet) are supplied.
+- The HOD overview shows a Coal Washery Operation card, and the HOD can open the full Operation pages.
 
 ## 27 Nov 2026
-**Coke Oven Mechanical equipment master** (website logic file, no Worker change)
-- `coke-oven-mech/master.json` made from your Equipment Master List: 1,489 equipment, 28 areas, 58 types, levelled daily workload from 01/12/2026 (165 to 174 orders a day). Notes in `COKE-OVEN-MECH-MASTER-NOTES.txt`.
-- Level the daily workload: when a section has more than 14 areas, "2 areas a day" cannot be met, so the even daily load now comes first (the area limit is only a small preference). Sections with up to 14 areas work as before.
+**HOD moved into the Operation section as a user type** (Worker 4.6, new website files)
+- The sign-in section "HOD (all sections)" is removed. An HOD now selects the plant and **Operation**, and signs in with a user of type **HOD**. After sign-in the HOD sees the same HOD overview as before (every section of the plant, view only).
+- Users: put the HOD users in `USERS_COKE_OVEN_OPS` with role `hod`, e.g. `"hod01":["ChangeMe-01","hod"]`. For Coal Washery use the new secret `USERS_COAL_WASHERY_OPS` (HOD users only; the Coal Washery Operation section itself is still coming soon). The secrets `USERS_COKE_OVEN_HOD` and `USERS_COAL_WASHERY_HOD` are no longer used and can be deleted.
+- The Worker still refuses every write action for an HOD. The Operation administrator sees HOD users in the profile and password-reset lists.
 
 ## 26 Nov 2026
 **HOD interface for Coke Oven and Coal Washery** (Worker 4.2, new website files)

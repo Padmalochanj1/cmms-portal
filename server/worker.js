@@ -1,7 +1,15 @@
+// Version 4.9, 28.11.2026
+// Operation dashboard, view only, for every Electrical and Mechanical user of a plant that has an Operation section (dpr_load with sec ops)
+// Version 4.8, 27.11.2026
+// E&I renamed to Electrical (display names only; section id ei, folders and secrets unchanged)
+// Version 4.7, 27.11.2026
+// Coal Washery Operation (DPR): unit coal-washery:ops now has the roles admin, entry, mgmt and hod; data folder coal-washery-ops/ (settings.json, data/YYYY-MM.json); same actions as Coke Oven (dpr_load, dpr_save, dpr_delete, dpr_settings_save)
+// Version 4.6, 27.11.2026
+// HOD is now a user type of the Operation section (role hod in USERS_COKE_OVEN_OPS and USERS_COAL_WASHERY_OPS). The separate HOD section and the units coal-washery:hod / coke-oven:hod are removed.
 // Version 4.2, 26.11.2026
 // HOD sign-in for each plant (units coal-washery:hod and coke-oven:hod, secrets USERS_COAL_WASHERY_HOD and USERS_COKE_OVEN_HOD): read-only (management) access to every section of the plant
 // Version 4.1, 24.11.2026
-// New section Mechanical for Coal Washery and Coke Oven: units coal-washery:mech and coke-oven:mech, own users, own data folders, same pages and logic as E&I.
+// New section Mechanical for Coal Washery and Coke Oven: units coal-washery:mech and coke-oven:mech, own users, own data folders, same pages and logic as Electrical.
 // A Mechanical section without master.json starts with an empty master, so people can sign in before the equipment data is uploaded.
 // Version 4.0.1, 24.11.2026
 // Fix: the shared clean() helper was removed with the old Operation code; saving a checklist failed with 'clean is not defined'
@@ -14,11 +22,11 @@
 // Version 3.3, 20.11.2026
 // Order type IO (Improvement Order) added to Create order
 // Version 3.2, 19.11.2026
-// New plant RMHS, section E&I (folder rmhs-ei/, users secret USERS_RMHS_EI)
+// New plant RMHS, section Electrical (folder rmhs-ei/, users secret USERS_RMHS_EI)
 // Version 3.1, 19.11.2026
 // Notification type Interruption; additional orders carry a type (PM, CM, IM, OM) that is also the start of the order number
 // MTTR / MTBF: reliability_range returns Breakdown notifications and corrective orders (Attention actions, Additional orders) with their repair times
-// E&I user profiles (name, employee code, department, function) in profiles.json, edited by the administrator
+// Electrical user profiles (name, employee code, department, function) in profiles.json, edited by the administrator
 // Deferred orders are rescheduled to a new date; additional orders; Attention creates a corrective order (all stored in extras/YYYY-MM.json)
 // Management users can read the Admin history; new Compliance range action (admin and management)
 // Start and End time given in order closing
@@ -69,7 +77,7 @@ async function changePassword(env, b, me) {
   await setPassword(env, me.user, () => makeEntry(b.newPassword, { mc: 0, at: new Date().toISOString(), by: me.user }));
   return { ok: true, token: await issue(env, me.user, me.role, me.key, false) };
 }
-// ---------- User profiles (E&I sections only): profiles.json = { profiles: { username: { name, empCode, department, function } } } ----------
+// ---------- User profiles (Electrical sections only): profiles.json = { profiles: { username: { name, empCode, department, function } } } ----------
 const PROFILE_FIELDS = { name: 60, empCode: 20, department: 60, function: 60 };
 const profilesOf = async env => ((await read(env, 'profiles.json')).data || {}).profiles || {};
 async function profileGet(env, me) {
@@ -104,15 +112,13 @@ async function adminReset(env, b, me) {
 }
 // Plant + section units. Add a line here (and a USERS secret) to open a new section, e.g. Operation.
 const UNITS = {
-  'coal-washery:ei': { name: 'Coal Washery E&I', folder: 'coal-washery-ei/', folderVar: 'CW_FOLDER', users: 'USERS', roles: ['admin', 'user', 'mgmt'] },   // CW_FOLDER = root keeps the data at the repo top level
-  'coke-oven:ei': { name: 'Coke Oven E&I', folder: 'coke-oven-ei/', users: 'USERS_COKE_OVEN_EI', roles: ['admin', 'user', 'mgmt'] },
-  'rmhs:ei': { name: 'RMHS E&I', folder: 'rmhs-ei/', users: 'USERS_RMHS_EI', roles: ['admin', 'user', 'mgmt'] },
-  'coal-washery:hod': { name: 'Coal Washery HOD', folder: 'coal-washery-hod/', users: 'USERS_COAL_WASHERY_HOD', roles: ['hod'], hod: true, plant: 'coal-washery', sections: ['ei', 'mech'] },
-  'coke-oven:hod': { name: 'Coke Oven HOD', folder: 'coke-oven-hod/', users: 'USERS_COKE_OVEN_HOD', roles: ['hod'], hod: true, plant: 'coke-oven', sections: ['ei', 'mech', 'ops'] },
+  'coal-washery:ei': { name: 'Coal Washery Electrical', folder: 'coal-washery-ei/', folderVar: 'CW_FOLDER', users: 'USERS', roles: ['admin', 'user', 'mgmt'] },   // CW_FOLDER = root keeps the data at the repo top level
+  'coke-oven:ei': { name: 'Coke Oven Electrical', folder: 'coke-oven-ei/', users: 'USERS_COKE_OVEN_EI', roles: ['admin', 'user', 'mgmt'] },
+  'rmhs:ei': { name: 'RMHS Electrical', folder: 'rmhs-ei/', users: 'USERS_RMHS_EI', roles: ['admin', 'user', 'mgmt'] },
   'coal-washery:mech': { name: 'Coal Washery Mechanical', folder: 'coal-washery-mech/', users: 'USERS_COAL_WASHERY_MECH', blank: true, roles: ['admin', 'user', 'mgmt'] },
   'coke-oven:mech': { name: 'Coke Oven Mechanical', folder: 'coke-oven-mech/', users: 'USERS_COKE_OVEN_MECH', blank: true, roles: ['admin', 'user', 'mgmt'] },
-  'coke-oven:ops': { name: 'Coke Oven Operation', folder: 'coke-oven-dpr/', users: 'USERS_COKE_OVEN_OPS', type: 'ops', roles: ['admin', 'entry', 'mgmt'] }   // roles: admin = Administrator, entry = Data Entry, mgmt = Management
-  // 'coal-washery:ops': { name: 'Coal Washery Operation', folder: 'coal-washery-ops/', users: 'USERS_COAL_WASHERY_OPS' },
+  'coke-oven:ops': { name: 'Coke Oven Operation', folder: 'coke-oven-dpr/', users: 'USERS_COKE_OVEN_OPS', type: 'ops', roles: ['admin', 'entry', 'mgmt', 'hod'], hodSections: ['ei', 'mech', 'ops'] },   // roles: admin = Administrator, entry = Data Entry, mgmt = Management, hod = HOD (view only, every section of the plant)
+  'coal-washery:ops': { name: 'Coal Washery Operation', folder: 'coal-washery-ops/', users: 'USERS_COAL_WASHERY_OPS', type: 'ops', cw: true, roles: ['admin', 'entry', 'mgmt', 'hod'], hodSections: ['ei', 'mech', 'ops'] }
 };
 const folderOf = (env, unit) => { const v = unit.folderVar && env[unit.folderVar]; return v ? (v === 'root' ? '' : String(v).replace(/\/*$/, '/')) : unit.folder; };
 async function login(env, plant, section, u, p) {
@@ -126,7 +132,7 @@ async function login(env, plant, section, u, p) {
   const ov = ((await read(E, 'users.json')).data || {}).users?.[u];       // set by the user or by the administrator
   if (!(ov ? await verifyPw(String(p), ov) : users[u][0] === p)) return bad('wrong password');
   if (unit.roles && !unit.roles.includes(users[u][1])) throw Object.assign(new Error('This user has no valid role. Use one of: ' + unit.roles.join(', ') + '.'), { why: 'no valid role' });
-  const name = unit.type === 'ops' ? '' : ((await profilesOf(E))[u] || {}).name || '';
+  const name = ((await profilesOf(E))[u] || {}).name || '';
   return { token: await issue(env, u, users[u][1], key, ov && ov.mc), user: u, role: users[u][1], unit: unit.name, name, mustChange: !!(ov && ov.mc) };
 }
 const gh = (env, method, path, body) => fetch('https://api.github.com/repos/' + env.GH_REPO + '/contents/' + path, { method, body: body && JSON.stringify(body),
@@ -327,13 +333,16 @@ function clean(v, d = 0) {
 // Only the typed values are stored; every calculated value is worked out in the website. Roles: admin = all, entry = enter and correct data, mgmt = view only.
 const DPR_TEXT = ['dpR', 'dbR', 'j1r', 'j8r'];
 const DPR_DEF = { annualCapacity: 250000, steamCapacity: 82, standardMinutes: 1440, beltResetMonthly: true };
+const DPR_TEXT_CW = ['rmk'];   // Coal Washery DPR: remarks
+const DPR_DEF_CW = { dailyCapacity: 0, standardMinutes: 1440, processLossPct: 0.5, magnetiteFactor: 1.19 };   // dailyCapacity 0 = not set
 const istToday = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
 const monthsFromTo = (a, b) => { const out = []; let y = +a.slice(0, 4), m = +a.slice(5); const ey = +b.slice(0, 4), em = +b.slice(5); while (y < ey || (y === ey && m <= em)) { out.push(y + '-' + String(m).padStart(2, '0')); if (++m > 12) { m = 1; y++; } } return out; };
-async function dprSettings(env) { return { ...DPR_DEF, ...(((await read(env, 'settings.json')).data) || {}) }; }
+async function dprSettings(env, def) { return { ...(def || DPR_DEF), ...(((await read(env, 'settings.json')).data) || {}) }; }
 async function dprHandle(env, b, me) {
   const canWrite = me.role === 'admin' || me.role === 'entry';
+  const cw = !!me.unit.cw, TEXT = cw ? DPR_TEXT_CW : DPR_TEXT, DEF = cw ? DPR_DEF_CW : DPR_DEF;
   if (b.action === 'dpr_load') {                // every month from the first month with data up to the month asked; 30 months at most (30 reads, the limit is 50)
-    const set = await dprSettings(env), to = /^\d{4}-\d{2}$/.test(String(b.to)) ? b.to : istToday().slice(0, 7);
+    const set = await dprSettings(env, DEF), to = /^\d{4}-\d{2}$/.test(String(b.to)) ? b.to : istToday().slice(0, 7);
     let ms = monthsFromTo(set.firstMonth && set.firstMonth <= to ? set.firstMonth : to, to), truncated = false;
     if (ms.length > 30) { ms = ms.slice(-30); truncated = true; }
     const months = {}; await Promise.all(ms.map(async m => { const d = (await read(env, 'data/' + m + '.json')).data; if (d && d.days) months[m] = d.days; }));
@@ -348,7 +357,7 @@ async function dprHandle(env, b, me) {
     for (const k of Object.keys(src)) {
       if (!/^[a-z][a-zA-Z0-9]{1,5}$/.test(k)) continue; if (++n > 260) break;
       const x = src[k];
-      if (DPR_TEXT.includes(k)) { const t = String(x == null ? '' : x).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 300); if (t) v[k] = t; }
+      if (TEXT.includes(k)) { const t = String(x == null ? '' : x).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 300); if (t) v[k] = t; }
       else if (x !== '' && x != null) { const num = Number(x); if (!Number.isFinite(num) || Math.abs(num) > 1e9) throw new Error('Check the value of ' + k + '.'); v[k] = Math.round(num * 1e6) / 1e6; }
     }
     if (!Object.keys(v).length) throw new Error('Nothing to save for this date.');
@@ -359,7 +368,7 @@ async function dprHandle(env, b, me) {
       d.days[date] = { v, by: me.user, at, ed: old ? [...(old.ed || []), { by: old.by, at: old.at }].slice(-20) : [] };
       const r = await write(env, path, d, f.sha, 'DPR ' + date + ' by ' + me.user);
       if (r.ok) {
-        const set = await dprSettings(env);
+        const set = await dprSettings(env, DEF);
         if (!set.firstMonth || date.slice(0, 7) < set.firstMonth) { const sf = await read(env, 'settings.json'); await write(env, 'settings.json', { ...(sf.data || {}), firstMonth: date.slice(0, 7) }, sf.sha, 'DPR first month'); }
         return { ok: true, at };
       }
@@ -381,10 +390,11 @@ async function dprHandle(env, b, me) {
   if (b.action === 'dpr_settings_save') {
     if (me.role !== 'admin') throw new Error('Admin access only.');
     const c = b.settings || {}, num = (x, lo, hi, nm) => { const y = Number(x); if (!Number.isFinite(y) || y < lo || y > hi) throw new Error('Check ' + nm + '.'); return y; };
-    const out = { annualCapacity: num(c.annualCapacity, 1, 1e8, 'the annual capacity'), steamCapacity: num(c.steamCapacity, 1, 1e5, 'the steam capacity'), standardMinutes: num(c.standardMinutes, 1, 1440, 'the standard running minutes'), beltResetMonthly: !!c.beltResetMonthly };
+    const out = cw ? { dailyCapacity: num(c.dailyCapacity, 0, 1e7, 'the raw coal capacity'), standardMinutes: num(c.standardMinutes, 1, 1440, 'the standard running minutes'), processLossPct: num(c.processLossPct, 0, 100, 'the process loss'), magnetiteFactor: num(c.magnetiteFactor, 0, 1000, 'the magnetite factor') }
+      : { annualCapacity: num(c.annualCapacity, 1, 1e8, 'the annual capacity'), steamCapacity: num(c.steamCapacity, 1, 1e5, 'the steam capacity'), standardMinutes: num(c.standardMinutes, 1, 1440, 'the standard running minutes'), beltResetMonthly: !!c.beltResetMonthly };
     for (let i = 0; i < 4; i++) {
       const f = await read(env, 'settings.json'), r = await write(env, 'settings.json', { ...(f.data || {}), ...out }, f.sha, 'DPR settings by ' + me.user);
-      if (r.ok) return { ok: true, settings: { ...DPR_DEF, ...(f.data || {}), ...out } }; if (r.status !== 409 && r.status !== 422) throw new Error('GitHub write failed: ' + r.status);
+      if (r.ok) return { ok: true, settings: { ...DEF, ...(f.data || {}), ...out } }; if (r.status !== 409 && r.status !== 422) throw new Error('GitHub write failed: ' + r.status);
     }
     throw new Error('The server is busy. Please try again.');
   }
@@ -428,14 +438,22 @@ async function handle(env, b, req, ctx) {
   env = { ...env, F: folderOf(env, me.unit) };
   if (me.role === 'mgmt' && me.unit.type !== 'ops' && ['closure', 'measurement', 'notif_add'].includes(b.action)) throw new Error('Management users have view-only access.');
   if (b.action === 'change_password') return changePassword(env, b, me);
-  if (me.unit.hod) {                              // HOD: the sections of the plant, read only, as a management user of the section asked for
-    const sec = String(b.sec || ''), tu = UNITS[me.unit.plant + ':' + sec];
-    if (!tu || tu.hod || !me.unit.sections.includes(sec)) throw new Error('Choose a section.');
+  if (me.role === 'hod') {                        // HOD (a user type of the Operation section): the sections of the plant, read only, as a management user of the section asked for
+    const sec = String(b.sec || ''), tu = UNITS[me.key.split(':')[0] + ':' + sec];
+    if (!tu || !me.unit.hodSections || !me.unit.hodSections.includes(sec)) throw new Error('Choose a section.');
     if (!HOD_READ.includes(b.action)) throw new Error('HOD access is view only.');
+    me = { ...me, unit: tu, role: 'mgmt' }; env = { ...env, F: folderOf(env, tu) };
+  }
+  if (me.unit.type !== 'ops' && b.action === 'dpr_load' && b.sec === 'ops') {   // Operation dashboard for the users of the other sections of the plant: read only, as a management user
+    const tu = UNITS[me.key.split(':')[0] + ':ops'];
+    if (!tu) throw new Error('This plant has no Operation section.');
     me = { ...me, unit: tu, role: 'mgmt' }; env = { ...env, F: folderOf(env, tu) };
   }
   if (b.action === 'admin_users') return adminUsers(env, me);
   if (b.action === 'admin_reset_password') return adminReset(env, b, me);
+  // Profiles are shared across Electrical, Mechanical and Operation; each section stores its own profiles.json.
+  if (b.action === 'profile_get') return profileGet(env, me);
+  if (b.action === 'profile_save') return profileSave(env, b, me);
   if (me.unit.type === 'ops') return dprHandle(env, b, me);      // every file for this plant and section lives under its own folder
   if (b.action === 'notif_list') { if (!/^\d{4}-\d{2}$/.test(String(b.month))) throw new Error('Invalid month'); return { list: (await read(env, 'notifications/' + b.month + '.json')).data || [] }; }
   if (b.action === 'reliability_range') {      // read-only, every role; 31 days at most per request
@@ -458,8 +476,6 @@ async function handle(env, b, req, ctx) {
     const extra = (await readExtras(env, [b.due.slice(0, 7)])).find(x => x.no === b.no) || null;
     return { closure, measurement, extra };
   }
-  if (b.action === 'profile_get') return profileGet(env, me);
-  if (b.action === 'profile_save') return profileSave(env, b, me);
   if (b.action === 'notif_add') return addNotif(env, b.rec, me);
   if (b.action === 'order_add') return addAdditional(env, b.rec, me);       // every role, including Management
   if (['load', 'history'].includes(b.action) && !DATE_RE.test(String(b.date))) throw new Error('Invalid date');

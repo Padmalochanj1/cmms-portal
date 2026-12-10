@@ -2,14 +2,15 @@
 const cur=()=>{const p=P.find(x=>x.id===$("#pl").value)||P[0];return[p,p.sections.find(x=>x.id===$("#sc").value)||p.sections[0]]};
 const label=()=>{const[p,s]=cur();return p.name+" "+s.name};
 const title=()=>{document.title="Plant Management Portal"};
-const secs=()=>{const p=P.find(x=>x.id===$("#pl").value)||P[0],ok=p.sections.filter(s=>!s.soon);
- $("#sc").innerHTML=p.sections.map(s=>`<option value="${s.id}"${s.soon?" disabled":""}>${e(s.name)}${s.soon?" (coming soon)":""}</option>`).join("");
+const secs=()=>{const p=P.find(x=>x.id===$("#pl").value)||P[0],off=s=>s.soon&&!s.hodLogin,ok=p.sections.filter(s=>!off(s));
+ $("#sc").innerHTML=p.sections.map(s=>`<option value="${s.id}"${off(s)?" disabled":""}>${e(s.name)}${off(s)?" (coming soon)":""}</option>`).join("");
  $("#sc").value=(ok.find(s=>s.id===localStorage.cmmsSection)||ok[0]).id;title(label())};
 $("#pl").innerHTML=P.map(p=>`<option value="${p.id}">${e(p.name)}</option>`).join("");$("#pl").value=localStorage.cmmsPlant||P[0].id;if(!$("#pl").value)$("#pl").value=P[0].id;secs();
 $("#pl").onchange=()=>{localStorage.cmmsPlant=$("#pl").value;secs()};$("#sc").onchange=()=>{localStorage.cmmsSection=$("#sc").value;title(label())};
 const show=()=>{const u=sessionStorage.cmmsUser;$("#login").hidden=!!u;const must=u&&sessionStorage.cmmsMust==="1";$("#home").hidden=!u||!!panel||!!must;const pr=u&&panel==="prof"&&!must,adm=sessionStorage.cmmsRole==="admin";$("#profBox").hidden=!pr;$("#profAdm").hidden=!(pr&&adm&&!["ops","hod"].includes(sessionStorage.cmmsSection));$("#pwBox").hidden=!(u&&(must||(pr&&sub==="pw")));$("#admBox").hidden=!(pr&&adm&&sub==="adm");$("#admBtn").hidden=sessionStorage.cmmsRole!=="admin";$("#pcancel").hidden=!!must;$("#pwNote").textContent=must?"Your password was reset by the administrator. Please choose a new password to continue.":"";
  $("#unitTag").hidden=!u;if(u){$("#who").textContent=sessionStorage.cmmsName||u;$("#unitTag").textContent=sessionStorage.cmmsUnit}title();
- document.querySelectorAll("[data-sec]").forEach(a=>{const role=sessionStorage.cmmsRole;a.hidden=a.dataset.sec!==((sessionStorage.cmmsSection||"ei")==="mech"?"ei":(sessionStorage.cmmsSection||"ei"))||(a.dataset.roles&&!a.dataset.roles.split(",").includes(role))||(a.hasAttribute("data-admin")&&role!=="admin")})};
+ document.querySelectorAll("[data-sec]").forEach(a=>{const role=sessionStorage.cmmsRole;a.hidden=a.dataset.sec!==((sessionStorage.cmmsSection||"ei")==="mech"?"ei":(sessionStorage.cmmsSection||"ei"))||(a.dataset.roles&&!a.dataset.roles.split(",").includes(role))||(a.hasAttribute("data-admin")&&role!=="admin")});
+ document.querySelectorAll("[data-opsview]").forEach(a=>{const s=sessionStorage.cmmsSection,p=P.find(x=>x.id===sessionStorage.cmmsPlant);a.hidden=!(u&&p&&p.sections.some(x=>x.id==="ops"));a.setAttribute("href",s==="hod"?"pages/ops.html?sec=ops#dashboard":s==="ops"?"pages/ops.html#dashboard":"pages/ops.html?view=1#dashboard")})};
 $("#lf").onsubmit=async ev=>{ev.preventDefault();$("#go").disabled=true;$("#err").textContent="";
  try{let r,j;
   if(!/^https:\/\//i.test(C.url||""))throw new Error("The server address is not set. Open js/config.js and paste your Worker address (it starts with https://).");
@@ -17,7 +18,7 @@ $("#lf").onsubmit=async ev=>{ev.preventDefault();$("#go").disabled=true;$("#err"
   catch(_){throw new Error("Cannot reach the server. Check the URL in config.js and your network connection.")}
   try{j=await r.json()}catch(_){throw new Error("The server sent an unexpected reply (HTTP "+r.status+"). Check the Worker address in js/config.js, and that the Worker is deployed.")}
   if(j.error)throw new Error(j.error);
-  sessionStorage.cmmsToken=j.token;sessionStorage.cmmsUser=j.user;sessionStorage.cmmsRole=j.role;sessionStorage.cmmsUnit=j.unit;sessionStorage.cmmsPlant=$("#pl").value;sessionStorage.cmmsName=j.name||"";sessionStorage.cmmsMust=j.mustChange?"1":"";sessionStorage.cmmsSection=$("#sc").value;$("#p").value="";show()}
+  sessionStorage.cmmsToken=j.token;sessionStorage.cmmsUser=j.user;const hod=j.role==="hod";sessionStorage.cmmsRole=j.role;sessionStorage.cmmsUnit=hod?cur()[0].name+" HOD":j.unit;sessionStorage.cmmsPlant=$("#pl").value;sessionStorage.cmmsName=j.name||"";sessionStorage.cmmsMust=j.mustChange?"1":"";sessionStorage.cmmsSection=hod?"hod":$("#sc").value;$("#p").value="";show()}
  catch(x){$("#err").textContent=x.message}
  $("#go").disabled=false};
 $("#out").onclick=()=>{sessionStorage.clear();panel="";sub="";show()};
@@ -27,16 +28,16 @@ const api=async(a,b)=>{let r,j;try{r=await fetch(C.url,{method:"POST",body:JSON.
  try{j=await r.json()}catch(_){throw new Error("The server sent an unexpected reply.")}
  if(j.error){if(/Session expired/.test(j.error)){sessionStorage.clear();panel="";sub="";show()}throw new Error(j.error)}return j};
 $("#forgot").onclick=ev=>{ev.preventDefault();$("#fnote").hidden=!$("#fnote").hidden};
-const TYPE={admin:"Administrator",user:"User",mgmt:"Management",entry:"Data Entry"};
+const TYPE={admin:"Administrator",user:"User",mgmt:"Management",entry:"Data Entry",hod:"HOD"};
 const rowOf=u=>`<tr data-u="${esc(u.username)}"><td>${esc(u.username)}</td><td>${esc(TYPE[u.role]||u.role)}</td><td><input data-f="name" maxlength="60" value="${esc(u.profile.name||"")}"></td><td><input data-f="empCode" maxlength="20" value="${esc(u.profile.empCode||"")}"></td><td><input data-f="department" maxlength="60" value="${esc(u.profile.department||"")}"></td><td><input data-f="function" maxlength="60" value="${esc(u.profile.function||"")}"></td><td><button class="ghost" data-save>Save</button></td></tr>`;
 const openProfile=async()=>{panel="prof";sub="";$("#perr").textContent="";$("#pf").reset();$("#pfErr").textContent="";$("#paerr").textContent="";$("#paok").textContent="";$("#temp").hidden=true;show();
- const ops=["ops","hod"].includes(sessionStorage.cmmsSection);document.querySelectorAll(".pe").forEach(x=>x.hidden=ops);$("#pfType").textContent=TYPE[sessionStorage.cmmsRole]||sessionStorage.cmmsRole||"";$("#pfUser").textContent=sessionStorage.cmmsUser||"";if(ops)return;
- try{const j=await api("profile_get"),p=j.profile||{};sessionStorage.cmmsName=p.name||"";$("#pfName").textContent=p.name||"";$("#pfEmp").textContent=p.empCode||"";$("#pfType").textContent=TYPE[j.role]||j.role;$("#pfDept").textContent=p.department||"";$("#pfFunc").textContent=p.function||"";$("#pfUser").textContent=j.user;$("#who").textContent=p.name||j.user;
+ const ops=sessionStorage.cmmsSection==="hod";document.querySelectorAll(".pe").forEach(x=>x.hidden=ops);$("#pfType").textContent=TYPE[sessionStorage.cmmsRole]||sessionStorage.cmmsRole||"";$("#pfUser").textContent=sessionStorage.cmmsUser||"";if(ops)return;
+ try{const j=await api("profile_get"),p=j.profile||{};sessionStorage.cmmsName=p.name||sessionStorage.cmmsUser||"";$("#pfName").textContent=p.name||"";$("#pfEmp").textContent=p.empCode||"";$("#pfType").textContent=TYPE[j.role]||j.role;$("#pfDept").textContent=p.department||"";$("#pfFunc").textContent=p.function||"";$("#pfUser").textContent=j.user;$("#who").textContent=p.name||j.user;
   if(j.users)$("#pul").innerHTML=j.users.map(rowOf).join("")}catch(x){$("#pfErr").textContent=x.message}};
 $("#who").onclick=ev=>{ev.preventDefault();openProfile()};
 $("#profBack").onclick=()=>{panel="";show()};
 $("#pul").onclick=async ev=>{if(ev.target.dataset.save===undefined)return;const tr=ev.target.closest("tr"),prof={};tr.querySelectorAll("[data-f]").forEach(i=>prof[i.dataset.f]=i.value);$("#paerr").textContent="";ev.target.disabled=true;
- try{await api("profile_save",{username:tr.dataset.u,profile:prof});$("#paok").textContent="Profile saved for "+tr.dataset.u+".";if(tr.dataset.u===sessionStorage.cmmsUser){await openProfile()}}catch(x){$("#paerr").textContent=x.message}ev.target.disabled=false};
+ try{await api("profile_save",{username:tr.dataset.u,profile:prof});$("#paok").textContent="Profile saved for "+(prof.name||tr.dataset.u)+".";if(tr.dataset.u===sessionStorage.cmmsUser){await openProfile()}}catch(x){$("#paerr").textContent=x.message}ev.target.disabled=false};
 $("#cpw").onclick=()=>{sub=sub==="pw"?"":"pw";$("#perr").textContent="";$("#pf").reset();show()};
 $("#pcancel").onclick=()=>{sub="";show()};
 $("#pf").onsubmit=async ev=>{ev.preventDefault();$("#perr").textContent="";

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#f7fafd">
+<meta name="theme-color" content="#14243b">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -21,7 +21,7 @@
 </svg>
 <main class="hero">
  <div class="mark"><img src="icons/logo.png" alt="Company Logo"></div>
- <h1><span>Plant</span>Management Portal</h1>
+ <h1>PMP<span>X</span></h1>
  <p id="unitTag" class="tag" hidden></p>
  <section id="login" class="card glass">
   <h2>Sign in</h2>
@@ -43,7 +43,7 @@
   <p class="who">Signed in as <b><a href="#" id="who" class="whoLink" title="Open my profile"></a></b> <button id="out" class="ghost">Sign out</button></p>
   <p id="flash" class="okmsg" role="status"></p>
   <div class="tiles">
-  <a class="tile glass" data-sec="hod" href="pages/hod.html"><span class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/></svg></span><div><b>HOD overview</b><span>State of E&amp;I, Mechanical and Operation in one place, view only</span></div><i>→</i></a>
+  <a class="tile glass" data-sec="hod" href="pages/hod.html"><span class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/></svg></span><div><b>HOD overview</b><span>State of Electrical, Mechanical and Operation in one place, view only</span></div><i>→</i></a>
   <a class="tile glass" data-sec="ops" href="pages/ops.html#dashboard"><span class="ico"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span><div><b>Dashboard</b><span>Stock, production, dispatch, consumption, power and quality at a glance</span></div><i>→</i></a>
   <a class="tile glass" data-sec="ops" data-roles="admin,entry" href="pages/ops.html#entry"><span class="ico"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></svg></span><div><b>Daily entry</b><span>Enter the daily production report, laid out like the Excel sheet</span></div><i>→</i></a>
   <a class="tile glass" data-sec="ops" href="pages/ops.html#report"><span class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 14h3M14 14h3"/></svg></span><div><b>Reports</b><span>Month sheet, day report and month summary, with CSV download</span></div><i>→</i></a>
@@ -55,12 +55,13 @@
   <a class="tile glass" data-sec="ei" href="pages/app.html#tomorrow"><span class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span><div><b>Tomorrow’s orders</b><span>Plan the next day’s maintenance</span></div><i>→</i></a>
   <a class="tile glass" data-sec="ei" href="pages/app.html#notifications"><span class="ico"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/></svg></span><div><b>Notifications</b><span>Log and view planned, breakdown and improvement jobs</span></div><i>→</i></a>
   <a class="tile glass" data-sec="ei" href="pages/app.html#neworder"><span class="ico"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM14 3v5h5M12 12v6M9 15h6"/></svg></span><div><b>Create order</b><span>Add a maintenance order without a checklist</span></div><i>→</i></a>
-  <a class="tile glass" data-sec="ei" href="pages/app.html#reliability"><span class="ico"><svg viewBox="0 0 24 24"><path d="M4 19h16M6 16l4-5 3 3 5-7M18 7h-3M18 7v3"/></svg></span><div><b>MTTR / MTBF</b><span>Repair time and time between failures</span></div><i>→</i></a>
+  <a class="tile glass" data-sec="ei" href="pages/app.html#reliability"><span class="ico"><svg viewBox="0 0 24 24"><path d="M4 19h16M6 16l4-5 3 3 5-7M18 7h-3M18 7v3"/></svg></span><div><b>Analytics</b><span>MTTR / MTBF by equipment and by area</span></div><i>→</i></a>
   <a class="tile glass" data-sec="ei" href="pages/app.html#admin" data-admin hidden><span class="ico"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg></span><div><b>Admin</b><span>History, equipment and scheduling</span></div><i>→</i></a>
+  <a class="tile glass" data-opsview hidden href="pages/ops.html?view=1#dashboard"><span class="ico"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span><div><b>Operation Dashboard</b><span>Production and process of the plant, view only</span></div><i>→</i></a>
   </div>
  </section>
 <section id="profBox" class="card glass" hidden><h2>My profile</h2>
- <dl class="pdet"><dt class="pe">Name</dt><dd class="pe" id="pfName"></dd><dt class="pe">Emp. Code</dt><dd class="pe" id="pfEmp"></dd><dt>User Type</dt><dd id="pfType"></dd><dt class="pe">Department</dt><dd class="pe" id="pfDept"></dd><dt class="pe">Function</dt><dd class="pe" id="pfFunc"></dd><dt>Username</dt><dd id="pfUser"></dd></dl>
+ <dl class="pdet"><dt class="pe">Profile Name</dt><dd class="pe" id="pfName"></dd><dt class="pe">Emp. Code</dt><dd class="pe" id="pfEmp"></dd><dt>User Type</dt><dd id="pfType"></dd><dt class="pe">Department</dt><dd class="pe" id="pfDept"></dd><dt class="pe">Function</dt><dd class="pe" id="pfFunc"></dd><dt>Login ID</dt><dd id="pfUser"></dd></dl>
  <p id="pfErr" class="bad" role="alert"></p>
  <p class="pact"><button type="button" id="cpw" class="ghost">Change password</button> <button type="button" id="admBtn" class="ghost" hidden>Reset a user’s password</button> <button type="button" id="profBack" class="ghost">Back</button></p></section>
 <section id="pwBox" class="card glass" hidden><h2>Change password</h2><p id="pwNote" class="fnote"></p>
@@ -69,7 +70,7 @@
 <section id="admBox" class="card glass wide" hidden><h2>Reset a user’s password</h2><p class="fnote">Choose Reset to create a temporary password for a user. They must change it when they next sign in.</p>
  <div class="wrap"><table class="ut"><thead><tr><th>User</th><th>Role</th><th>Password status</th><th></th></tr></thead><tbody id="ul"></tbody></table></div><div id="temp" class="temp" hidden></div><p id="aerr" class="bad" role="alert"></p><button type="button" id="acancel" class="ghost">Close</button></section>
 <section id="profAdm" class="card glass wide" hidden><h2>Edit user profiles</h2><p class="fnote">Only the administrator can change these details. User Type comes from the user’s access level and is shown for information.</p>
- <div class="wrap"><table class="ut"><thead><tr><th>Username</th><th>User Type</th><th>Name</th><th>Emp. Code</th><th>Department</th><th>Function</th><th></th></tr></thead><tbody id="pul"></tbody></table></div><p id="paok" class="okmsg" role="status"></p><p id="paerr" class="bad" role="alert"></p></section>
+ <div class="wrap"><table class="ut"><thead><tr><th>Login ID</th><th>User Type</th><th>Profile Name</th><th>Emp. Code</th><th>Department</th><th>Function</th><th></th></tr></thead><tbody id="pul"></tbody></table></div><p id="paok" class="okmsg" role="status"></p><p id="paerr" class="bad" role="alert"></p></section>
 </main>
 <footer class="foot">Developed by Padmalochan &amp; Team</footer>
 <script src="js/config.js"></script><script src="js/plants.js"></script><script src="js/landing.js"></script><script src="js/pwa.js"></script>
