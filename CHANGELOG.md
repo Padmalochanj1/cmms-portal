@@ -1,5 +1,15 @@
 # Plant Management Portal: Change Log
 
+## 10 Dec 2026 (2)
+**Safety fixes** (Worker 4.10)
+- Files above 1 MB are read in full before saving.
+- Sample passwords are refused.
+- Sign-in limit of 5 wrong attempts per user and 30 per network address in 10 minutes. Unknown users and blocked attempts are not written to the data repo.
+
+## 10 Dec 2026
+**Order closing renamed to Today’s Orders, with filters** (new website files; the Worker is unchanged)
+- Filters for Area and Frequency, with a count of orders shown and a Clear button. Print follows the filters. The page address (`#closing`) is unchanged.
+
 Worker = the Cloudflare file `worker.js`. Where a change needs a new Worker, the version is shown.
 
 ## 28 Nov 2026 (4)
@@ -42,7 +52,7 @@ Worker = the Cloudflare file `worker.js`. Where a change needs a new Worker, the
 ## 27 Nov 2026
 **HOD moved into the Operation section as a user type** (Worker 4.6, new website files)
 - The sign-in section "HOD (all sections)" is removed. An HOD now selects the plant and **Operation**, and signs in with a user of type **HOD**. After sign-in the HOD sees the same HOD overview as before (every section of the plant, view only).
-- Users: put the HOD users in `USERS_COKE_OVEN_OPS` with role `hod`, e.g. `"hod01":["ChangeMe-01","hod"]`. For Coal Washery use the new secret `USERS_COAL_WASHERY_OPS` (HOD users only; the Coal Washery Operation section itself is still coming soon). The secrets `USERS_COKE_OVEN_HOD` and `USERS_COAL_WASHERY_HOD` are no longer used and can be deleted.
+- Users: put the HOD users in `USERS_COKE_OVEN_OPS` with role `hod`, e.g. `"hod01":["<your-password>","hod"]`. For Coal Washery use the new secret `USERS_COAL_WASHERY_OPS` (HOD users only; the Coal Washery Operation section itself is still coming soon). The secrets `USERS_COKE_OVEN_HOD` and `USERS_COAL_WASHERY_HOD` are no longer used and can be deleted.
 - The Worker still refuses every write action for an HOD. The Operation administrator sees HOD users in the profile and password-reset lists.
 
 ## 26 Nov 2026

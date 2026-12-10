@@ -1,3 +1,7 @@
+// Version 4.10, 10.12.2026
+// Files above 1 MB are read in full (git blobs API), so a save can no longer replace a large file with only the new entry
+// Sample passwords are refused at sign-in and as a new password
+// Sign-in limit per user and per network address; unknown users and blocked attempts are no longer written to the data repo
 // Version 4.9, 28.11.2026
 // Operation dashboard, view only, for every Electrical and Mechanical user of a plant that has an Operation section (dpr_load with sec ops)
 // Version 4.8, 27.11.2026
@@ -31,7 +35,7 @@
 // Management users can read the Admin history; new Compliance range action (admin and management)
 // Start and End time given in order closing
 // Variables (Worker > Settings > Variables and Secrets): GH_TOKEN (secret), GH_REPO, SECRET (secret, long random text),
-// USERS (secret, JSON like {"admin":["Admin-ChangeMe","admin"],"user01":["ChangeMe-01","user"]}), ALLOWED_ORIGIN (optional, e.g. https://yourname.github.io)
+// USERS (secret, JSON like {"admin":["<your-password>","admin"],"user01":["<your-password>","user"]}), ALLOWED_ORIGIN (optional, e.g. https://yourname.github.io)
 const enc = new TextEncoder(), dec = new TextDecoder();
 const bin = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode(...u8.subarray(i, i + 8192)); return s; };
 const b64u = u8 => btoa(bin(u8)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -58,6 +62,7 @@ const unb64u = s => unb64(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((
 async function hashPw(pw, salt, iter) { const k = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveBits']); return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, k, 256)); }
 async function makeEntry(pw, extra) { const salt = crypto.getRandomValues(new Uint8Array(16)); return { s: b64u(salt), h: b64u(await hashPw(pw, salt, PBKDF2_ITER)), i: PBKDF2_ITER, ...extra }; }
 const verifyPw = async (pw, e) => b64u(await hashPw(pw, unb64u(e.s), e.i)) === e.h;
+const isSample = s => /change[-_ ]?me/i.test(String(s));   // example passwords are public, so they are never accepted
 const pwOk = s => typeof s === 'string' && s.length >= 8 && s.length <= 64 && /[A-Za-z]/.test(s) && /\d/.test(s);
 function tempPw() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; let p; do { p = Array.from(crypto.getRandomValues(new Uint8Array(10)), x => A[x % A.length]).join(''); } while (!pwOk(p)); return p; }
 const usersOf = (env, unit) => { try { return JSON.parse(env[unit.users] || '{}'); } catch (_) { throw new Error('The user list for this section is not valid. Check the ' + unit.users + ' setting in Cloudflare.'); } };
@@ -71,6 +76,7 @@ async function setPassword(env, username, entryFn) {
 }
 async function changePassword(env, b, me) {
   if (!pwOk(b.newPassword)) throw new Error('The new password must be 8 to 64 characters and contain a letter and a number.');
+  if (isSample(b.newPassword)) throw new Error('This is a sample password. Choose a different one.');
   if (b.newPassword === b.oldPassword) throw new Error('Choose a password different from the current one.');
   const users = usersOf(env, me.unit), ov = ((await read(env, 'users.json')).data || {}).users?.[me.user];
   if (!(ov ? await verifyPw(String(b.oldPassword || ''), ov) : users[me.user] && users[me.user][0] === b.oldPassword)) throw new Error('The current password is wrong.');
@@ -121,16 +127,28 @@ const UNITS = {
   'coal-washery:ops': { name: 'Coal Washery Operation', folder: 'coal-washery-ops/', users: 'USERS_COAL_WASHERY_OPS', type: 'ops', cw: true, roles: ['admin', 'entry', 'mgmt', 'hod'], hodSections: ['ei', 'mech', 'ops'] }
 };
 const folderOf = (env, unit) => { const v = unit.folderVar && env[unit.folderVar]; return v ? (v === 'root' ? '' : String(v).replace(/\/*$/, '/')) : unit.folder; };
-async function login(env, plant, section, u, p) {
+const MEM = new Map(), WINDOW = 600;   // fallback counter if KV is missing or unavailable (kept only while this Worker instance runs)
+async function failCount(env, k) {
+  const m = MEM.get(k), local = m && m.until > Date.now() ? m.n : 0;
+  try { return Math.max(local, env.KV ? +(await env.KV.get(k) || 0) : 0); } catch (_) { return local; }
+}
+async function failAdd(env, k, n) {
+  if (MEM.size > 5000) MEM.clear();
+  MEM.set(k, { n, until: Date.now() + WINDOW * 1000 });
+  try { if (env.KV) await env.KV.put(k, String(n), { expirationTtl: WINDOW }); } catch (_) {}
+}
+async function login(env, plant, section, u, p, ip) {
   const key = plant + ':' + section, unit = Object.prototype.hasOwnProperty.call(UNITS, key) && UNITS[key];
   if (!unit) throw new Error('Choose a valid plant and section.');
   if (!env[unit.users]) throw new Error('This section is not set up yet.');
-  const users = usersOf(env, unit), E = { ...env, F: folderOf(env, unit) }, fk = 'fail:' + key + ':' + String(u).toLowerCase(), fails = env.KV ? +(await env.KV.get(fk) || 0) : 0;
-  if (fails >= 5) throw Object.assign(new Error('Too many wrong attempts. Try again in 10 minutes.'), { why: 'locked: too many wrong attempts' });
-  const bad = async why => { if (env.KV) await env.KV.put(fk, String(fails + 1), { expirationTtl: 600 }); throw Object.assign(new Error('Wrong username or password'), { why }); };
+  const users = usersOf(env, unit), E = { ...env, F: folderOf(env, unit) }, fk = 'fail:' + key + ':' + String(u).toLowerCase().slice(0, 40), ik = 'failip:' + (ip || 'unknown');
+  const fails = await failCount(env, fk), ipFails = await failCount(env, ik);
+  if (fails >= 5 || ipFails >= 30) throw new Error('Too many wrong attempts. Try again in 10 minutes.');   // no "why": not logged to GitHub
+  const bad = async why => { await failAdd(env, fk, fails + 1); await failAdd(env, ik, ipFails + 1); throw Object.assign(new Error('Wrong username or password'), { why }); };
   if (!Object.prototype.hasOwnProperty.call(users, u)) return bad('unknown user');
   const ov = ((await read(E, 'users.json')).data || {}).users?.[u];       // set by the user or by the administrator
   if (!(ov ? await verifyPw(String(p), ov) : users[u][0] === p)) return bad('wrong password');
+  if (isSample(p)) throw Object.assign(new Error('This sample password is blocked. Ask the administrator to set a new password.'), { why: 'sample password' });
   if (unit.roles && !unit.roles.includes(users[u][1])) throw Object.assign(new Error('This user has no valid role. Use one of: ' + unit.roles.join(', ') + '.'), { why: 'no valid role' });
   const name = ((await profilesOf(E))[u] || {}).name || '';
   return { token: await issue(env, u, users[u][1], key, ov && ov.mc), user: u, role: users[u][1], unit: unit.name, name, mustChange: !!(ov && ov.mc) };
@@ -140,7 +158,14 @@ const gh = (env, method, path, body) => fetch('https://api.github.com/repos/' + 
 async function read(env, path) {
   const r = await gh(env, 'GET', (env.F || '') + path); if (r.status === 404) return { data: null };
   if (!r.ok) throw new Error('GitHub read failed: ' + r.status);
-  const j = await r.json(); return { data: j.content ? JSON.parse(dec.decode(unb64(j.content.replace(/\n/g, '')))) : null, sha: j.sha };
+  const j = await r.json(); let c = j.content;
+  if (!c && j.size > 0) {          // above 1 MB the contents API sends no content: fetch the same version as a blob (up to 100 MB)
+    const br = await fetch('https://api.github.com/repos/' + env.GH_REPO + '/git/blobs/' + j.sha, { headers: { Authorization: 'Bearer ' + env.GH_TOKEN, Accept: 'application/vnd.github+json', 'User-Agent': 'cmms-worker', 'X-GitHub-Api-Version': '2022-11-28' } });
+    if (!br.ok) throw new Error('GitHub read failed: ' + br.status);
+    c = (await br.json()).content;
+    if (!c) throw new Error('GitHub read failed: no content for ' + path + '. Nothing was saved.');
+  }
+  return { data: c ? JSON.parse(dec.decode(unb64(c.replace(/\n/g, '')))) : null, sha: j.sha };
 }
 const write = (env, path, obj, sha, msg) => gh(env, 'PUT', (env.F || '') + path, { message: msg, sha, content: btoa(bin(enc.encode(JSON.stringify(obj)))) });
 // ---------- Extra orders: rescheduled (deferred), additional, and corrective (from Attention). Stored per month in extras/YYYY-MM.json ----------
@@ -421,11 +446,12 @@ async function loginLogged(env, b, req, ctx) {
     ip: h ? clean(h.get('CF-Connecting-IP'), 45) : '', country: req && req.cf ? clean(req.cf.country, 4) : '', ua: h ? clean(h.get('User-Agent'), 140) : '' };
   const put = e => { const p = logLogin(env, { ...base, ...e }); if (ctx && ctx.waitUntil) ctx.waitUntil(p); return p; };
   try {
-    const r = await login(env, b.plant || 'coal-washery', b.section || 'ei', b.username, b.password);
+    const r = await login(env, b.plant || 'coal-washery', b.section || 'ei', b.username, b.password, base.ip);
     await put({ result: 'success', role: r.role, unit: r.unit, mustChange: !!r.mustChange });
     return r;
   } catch (x) {
-    if (x && x.why) await put({ result: 'failed', reason: x.why });
+    if (x && x.why === 'unknown user') console.log('failed sign-in, unknown user', base.ip);   // Cloudflare log only
+    else if (x && x.why) await put({ result: 'failed', reason: x.why });
     throw x;
   }
 }
