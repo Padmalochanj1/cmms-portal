@@ -1,3 +1,5 @@
+// Version 5.2, 10.12.2026
+// Faster sign-in: user and profile files are cached for 20 seconds, lookups run in parallel, the login log no longer holds up the reply
 // Version 5.1, 10.12.2026
 // Sign-in without choosing plant and section; new usernames are unique across all plants
 // Version 5.0, 10.12.2026
@@ -82,7 +84,7 @@ function secretUsers(env, key, imported) {
   const old = imported ? {} : v === 'USERS' ? (fresh ? {} : U) : json(env, v);
   return { ...old, ...((fresh && U[p] && U[p][s]) || {}) };
 }
-const getStore = async env => (await read({ ...env, F: '' }, 'central-users.json')).data || { imported: false, users: {} };
+const getStore = async env => (await readCached({ ...env, F: '' }, 'central-users.json')).data || { imported: false, users: {} };
 async function saveStore(env, change, msg) {
   const E = { ...env, F: '' };
   for (let i = 0; i < 4; i++) {
@@ -98,7 +100,7 @@ async function accounts(env, store, key) {
   if (key === 'super') { for (const [n, v] of Object.entries(superList(env))) out[n] = { pw: v[0], role: 'superadmin' }; return out; }
   if (key !== 'mgmt') {
     for (const [n, v] of Object.entries(secretUsers(env, key, store.imported))) out[n] = { pw: v[0], role: v[1] };
-    if (!store.imported) for (const [n, e] of Object.entries(((await read({ ...env, F: folderOf(env, UNITS[key]) }, 'users.json')).data || {}).users || {})) {
+    if (!store.imported) for (const [n, e] of Object.entries(((await readCached({ ...env, F: folderOf(env, UNITS[key]) }, 'users.json')).data || {}).users || {})) {
       if (!out[n] && e.role) out[n] = { role: e.role };
       if (out[n]) out[n].rec = e;
     }
@@ -184,7 +186,7 @@ async function superHandle(env, b, me) {
 }
 // ---------- User profiles (Electrical sections only): profiles.json = { profiles: { username: { name, empCode, department, function } } } ----------
 const PROFILE_FIELDS = { name: 60, empCode: 20, department: 60, function: 60 };
-const profilesOf = async env => ((await read(env, 'profiles.json')).data || {}).profiles || {};
+const profilesOf = async env => ((await readCached(env, 'profiles.json')).data || {}).profiles || {};
 async function profileGet(env, me) {
   const P = await profilesOf(env), out = { user: me.user, role: me.role, profile: P[me.user] || {} };
   if (me.role === 'admin') { const users = await allUsers(env, me.unit); out.users = Object.keys(users).map(u => ({ username: u, role: users[u][1], profile: P[u] || {} })); }
@@ -241,13 +243,14 @@ async function failAdd(env, k, n) {
 async function login(env, plant, section, u, p, ip) {
   u = String(u || ''); p = String(p || '');
   const fk = 'fail:' + u.toLowerCase().slice(0, 40), ik = 'failip:' + (ip || 'unknown');
-  const fails = await failCount(env, fk), ipFails = await failCount(env, ik);
+  const [fails, ipFails] = await Promise.all([failCount(env, fk), failCount(env, ik)]);
   if (fails >= 5 || ipFails >= 30) throw new Error('Too many wrong attempts. Try again in 10 minutes.');
   const bad = async why => { await failAdd(env, fk, fails + 1); await failAdd(env, ik, ipFails + 1); throw Object.assign(new Error('Wrong username or password'), { why }); };
-  const store = await getStore(env), found = [], ok = [];
-  for (const k of [...Object.keys(UNITS), 'mgmt', 'super']) {
-    const a = (await accounts(env, store, k))[u]; if (!a) continue;
-    found.push(k); if (await checkPw(a, p)) ok.push([k, a]);
+  const store = await getStore(env), found = [], ok = [], keys = [...Object.keys(UNITS), 'mgmt', 'super'];
+  const lists = await Promise.all(keys.map(k => accounts(env, store, k)));
+  for (let i = 0; i < keys.length; i++) {
+    const a = lists[i][u]; if (!a) continue;
+    found.push(keys[i]); if (await checkPw(a, p)) ok.push([keys[i], a]);
   }
   if (!found.length) return bad('unknown user');
   if (!ok.length) return bad('wrong password');
@@ -277,7 +280,20 @@ async function read(env, path) {
   }
   return { data: c ? JSON.parse(dec.decode(unb64(c.replace(/\n/g, '')))) : null, sha: j.sha };
 }
-const write = (env, path, obj, sha, msg) => gh(env, 'PUT', (env.F || '') + path, { message: msg, sha, content: btoa(bin(enc.encode(JSON.stringify(obj)))) });
+const RC = new Map();            // short cache for files that are read on every request (kept per Worker instance, so a change shows everywhere within 20 seconds)
+async function readCached(env, path) {
+  const k = (env.F || '') + path, c = RC.get(k);
+  if (c && c.until > Date.now()) return c.v;
+  const v = await read(env, path);
+  if (RC.size > 200) RC.clear();
+  RC.set(k, { v, until: Date.now() + 20000 });
+  return v;
+}
+const write = async (env, path, obj, sha, msg) => {
+  const r = await gh(env, 'PUT', (env.F || '') + path, { message: msg, sha, content: btoa(bin(enc.encode(JSON.stringify(obj)))) });
+  if (r.ok) RC.delete((env.F || '') + path);
+  return r;
+};
 // ---------- Extra orders: rescheduled (deferred), additional, and corrective (from Attention). Stored per month in extras/YYYY-MM.json ----------
 const monthsBetween = (a, b) => { const out = [], end = b.slice(0, 7), d = new Date(a.slice(0, 7) + '-01T00:00:00Z'); for (;;) { const m = d.toISOString().slice(0, 7); out.push(m); if (m >= end) break; d.setUTCMonth(d.getUTCMonth() + 1); } return out; };
 const isoDay = t => new Date(t).toISOString().slice(0, 10);
@@ -557,11 +573,11 @@ async function loginLogged(env, b, req, ctx) {
   const put = e => { const p = logLogin(env, { ...base, ...e }); if (ctx && ctx.waitUntil) ctx.waitUntil(p); return p; };
   try {
     const r = await login(env, b.plant || '', b.section || '', b.username, b.password, base.ip);
-    if (!r.choices) await put({ result: 'success', role: r.role, unit: r.unit, mustChange: !!r.mustChange });
+    if (!r.choices) put({ result: 'success', role: r.role, unit: r.unit, mustChange: !!r.mustChange });
     return r;
   } catch (x) {
     if (x && x.why === 'unknown user') console.log('failed sign-in, unknown user', base.ip);   // Cloudflare log only
-    else if (x && x.why) await put({ result: 'failed', reason: x.why });
+    else if (x && x.why) put({ result: 'failed', reason: x.why });
     throw x;
   }
 }
