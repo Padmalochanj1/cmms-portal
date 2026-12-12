@@ -1,5 +1,8 @@
 # Plant Management Portal: Change Log
 
+## 10 Dec 2026 (10)
+- Super admin page: search box for users (replaces the section dropdown).
+
 ## 10 Dec 2026 (9)
 **Faster sign-in** (Worker 5.2, Worker only)
 - User and profile files are cached for 20 seconds; lookups run in parallel; the login log no longer delays the reply.
