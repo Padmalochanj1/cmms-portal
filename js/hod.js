@@ -29,7 +29,7 @@ async function maint(sec){const TD=opDay(),today=L.iso(TD),month=today.slice(0,7
 // Operation: month to date of the daily production report
 async function oper(sec){if(plant.id==="coal-washery")return operCW(sec);const m=L.iso(opDay()).slice(0,7),d=await call("dpr_load",{sec,to:m}),recs={};Object.keys(d.months).forEach(k=>Object.entries(d.months[k]).forEach(([dt,x])=>recs[dt]=x.v));
  const last=new Date(Date.UTC(+m.slice(0,4),+m.slice(5),0)).toISOString().slice(0,10),rows=D.build(recs,last,d.settings),mr=rows.filter(r=>r.date.startsWith(m)),has=mr.filter(r=>r.has);if(!has.length)return[["Production this month","no data yet",""]];
- const Tt=D.totals(mr,d.settings),lr=has[has.length-1],close=lr.c.clT+["cb0","cb1","cb2","cb3","cb4","cb5"].reduce((s,k)=>s+lr.c[k],0);
+ const Tt=D.totals(mr,d.settings),lr=has[has.length-1],close=lr.c.clT+["cb0","cb1","cb2"].reduce((s,k)=>s+lr.c[k],0);
  return[["Production this month",fmt(Tt.tp)+" MT",fmt(Tt.tp/Tt.days,1)+" MT / day"],["Capacity utilisation",fmt(Tt.cap,1)+"%",""],["Total dispatch",fmt(Tt.tdT)+" MT",""],["Closing stock",fmt(close)+" MT","as on "+dmy(lr.date)],["Coal consumed",fmt(Tt.ccT)+" MT","coal / coke "+fmt(Tt.pcr,3)],["Power per tonne coke",fmt(Tt.pwp,1)+" kWh",""],["Steam generation",fmt(Tt.sgt,1)+" TPH","utilisation "+fmt(Tt.scu,1)+"%"],["Latest entry",dmy(lr.date),has.length+" day(s) this month"]]}
 // Coal Washery Operation: month to date of the daily production report
 async function operCW(sec){const W=window.CWDPR,m=L.iso(opDay()).slice(0,7),d=await call("dpr_load",{sec,to:m}),recs={};Object.keys(d.months).forEach(k=>Object.entries(d.months[k]).forEach(([dt,x])=>recs[dt]=x.v));
