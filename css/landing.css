@@ -137,3 +137,7 @@ input:focus,select:focus{border-color:#60a5fa;box-shadow:0 0 0 4px rgba(37,99,23
 /* sign-in: one box for username and password */
 #login{width:min(400px,100%)}
 #lf{grid-template-columns:1fr}
+
+/* PMPX logo */
+h1.brand{line-height:0;max-width:none}.hero>h1.brand img{height:58px;width:auto;display:block}
+@media(max-width:1099px){.hero>h1.brand img{height:44px}}

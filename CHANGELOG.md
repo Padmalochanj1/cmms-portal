@@ -1,5 +1,8 @@
 # Plant Management Portal: Change Log
 
+## 12 Dec 2026 (2)
+- PMPX logo image replaces the PMPX text on the sign-in page and in the header of every application page. App and browser icons are unchanged.
+
 ## 12 Dec 2026
 **Coke Oven DPR follows the new Excel layout** (website files only)
 - Five categories (Coke 0-90, BF Coke 25-80, Nut Coke, Breeze, Coke Fines); dispatch to blast furnace, outside sales, by product dispatch; CPP power; boiler delay total.
