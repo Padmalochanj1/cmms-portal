@@ -1,3 +1,5 @@
+// Version 5.3, 17.12.2026
+// Stay signed in in the installed app (PWA): sign-in with remember:true gives a 30-day session (6 hours otherwise); super admin always 6 hours. A password reset or removal still ends it.
 // Version 5.2, 10.12.2026
 // Faster sign-in: user and profile files are cached for 20 seconds, lookups run in parallel, the login log no longer holds up the reply
 // Version 5.1, 10.12.2026
@@ -58,10 +60,10 @@ async function who(env, t) {
   const o = JSON.parse(dec.decode(unb64(p.replace(/-/g, '+').replace(/_/g, '/'))));
   if (o.exp < Date.now()) throw new Error('Session expired. Please sign in again.');
   const key = o.k || 'coal-washery:ei';
-  return { user: o.u, role: o.r, key, mc: !!o.mc, v: o.v || '', m: !!o.m, unit: o.m ? { type: 'ops', hodSections: ['ei', 'mech', 'ops'] } : UNITS[key] };
+  return { user: o.u, role: o.r, key, mc: !!o.mc, v: o.v || '', m: !!o.m, l: !!o.l, unit: o.m ? { type: 'ops', hodSections: ['ei', 'mech', 'ops'] } : UNITS[key] };
 }
-async function issue(env, u, role, key, mc, v, m) {
-  const payload = b64u(enc.encode(JSON.stringify({ u, r: role, k: key, mc: mc ? 1 : 0, v: v || '', m: m ? 1 : 0, exp: Date.now() + 216e5 })));   // session lasts 6 hours
+async function issue(env, u, role, key, mc, v, m, long) {
+  const payload = b64u(enc.encode(JSON.stringify({ u, r: role, k: key, mc: mc ? 1 : 0, v: v || '', m: m ? 1 : 0, l: long ? 1 : 0, exp: Date.now() + (long ? 30 * 864e5 : 216e5) })));   // session lasts 6 hours; 30 days when the user signed in from the installed app (PWA)
   return payload + '.' + await sign(env, payload);
 }
 // ---------- Passwords: the Cloudflare secret holds the first password; a changed or reset password is stored hashed in users.json
@@ -125,13 +127,13 @@ async function changePassword(env, b, me) {
   const key = me.m ? 'mgmt' : me.key, a = (await accounts(env, await getStore(env), key))[me.user];
   if (!a || !(await checkPw(a, String(b.oldPassword || '')))) throw new Error('The current password is wrong.');
   const e = await setPassword(env, key, me.user, { mc: 0, at: new Date().toISOString(), by: me.user }, b.newPassword);
-  return { ok: true, token: await issue(env, me.user, me.role, me.key, false, e.at, me.m) };
+  return { ok: true, token: await issue(env, me.user, me.role, me.key, false, e.at, me.m, me.l) };
 }
 const PLANTS = ['coal-washery', 'coke-oven', 'rmhs'];
-async function mgmtSession(env, name, a, plant, mc) {
+async function mgmtSession(env, name, a, plant, mc, long) {
   const plants = a.plants || [], p = plants.includes(plant) ? plant : plants[0];
   if (!p) throw new Error('No plant is assigned to this user.');
-  return { token: await issue(env, name, 'hod', p + ':ops', mc, a.rec && a.rec.at, 1), user: name, role: 'hod', plant: p, plants, unit: p, name: '', mustChange: !!mc };
+  return { token: await issue(env, name, 'hod', p + ':ops', mc, a.rec && a.rec.at, 1, long), user: name, role: 'hod', plant: p, plants, unit: p, name: '', mustChange: !!mc };
 }
 async function superHandle(env, b, me) {
   const store = await getStore(env), at = new Date().toISOString();
@@ -240,7 +242,7 @@ async function failAdd(env, k, n) {
   try { if (env.KV) await env.KV.put(k, String(n), { expirationTtl: WINDOW }); } catch (_) {}
 }
 // Sign-in by username and password only. If both match more than one section, the website asks which one.
-async function login(env, plant, section, u, p, ip) {
+async function login(env, plant, section, u, p, ip, remember) {
   u = String(u || ''); p = String(p || '');
   const fk = 'fail:' + u.toLowerCase().slice(0, 40), ik = 'failip:' + (ip || 'unknown');
   const [fails, ipFails] = await Promise.all([failCount(env, fk), failCount(env, ik)]);
@@ -259,12 +261,12 @@ async function login(env, plant, section, u, p, ip) {
   const hit = plant ? ok.find(x => x[0] === asked) : ok.length === 1 ? ok[0] : null;
   if (!hit) return { choices: ok.map(([k]) => ({ plant: k.split(':')[0], section: k.split(':')[1] || 'all', name: k === 'mgmt' ? 'Management' : k === 'super' ? 'Super Admin' : UNITS[k].name })) };
   const [key, a] = hit, mc = !!(a.rec && a.rec.mc);
-  if (key === 'mgmt') return mgmtSession(env, u, a, '', mc);
+  if (key === 'mgmt') return mgmtSession(env, u, a, '', mc, remember);
   if (key === 'super') return { token: await issue(env, u, 'superadmin', 'super'), user: u, role: 'superadmin', unit: 'Super Admin', name: '' };
   const unit = UNITS[key], [pl, sec] = key.split(':');
   if (!unit.roles.includes(a.role)) throw Object.assign(new Error('This user has no valid role.'), { why: 'no valid role' });
   const name = ((await profilesOf({ ...env, F: folderOf(env, unit) }))[u] || {}).name || '';
-  return { token: await issue(env, u, a.role, key, mc, a.rec && a.rec.at), user: u, role: a.role, unit: unit.name, name, mustChange: mc, plant: pl, section: sec };
+  return { token: await issue(env, u, a.role, key, mc, a.rec && a.rec.at, 0, remember), user: u, role: a.role, unit: unit.name, name, mustChange: mc, plant: pl, section: sec };
 }
 const gh = (env, method, path, body) => fetch('https://api.github.com/repos/' + env.GH_REPO + '/contents/' + path, { method, body: body && JSON.stringify(body),
   headers: { Authorization: 'Bearer ' + env.GH_TOKEN, Accept: 'application/vnd.github+json', 'User-Agent': 'cmms-worker', 'X-GitHub-Api-Version': '2022-11-28' } });
@@ -572,7 +574,7 @@ async function loginLogged(env, b, req, ctx) {
     ip: h ? clean(h.get('CF-Connecting-IP'), 45) : '', country: req && req.cf ? clean(req.cf.country, 4) : '', ua: h ? clean(h.get('User-Agent'), 140) : '' };
   const put = e => { const p = logLogin(env, { ...base, ...e }); if (ctx && ctx.waitUntil) ctx.waitUntil(p); return p; };
   try {
-    const r = await login(env, b.plant || '', b.section || '', b.username, b.password, base.ip);
+    const r = await login(env, b.plant || '', b.section || '', b.username, b.password, base.ip, b.remember === true);
     if (!r.choices) put({ result: 'success', role: r.role, unit: r.unit, mustChange: !!r.mustChange });
     return r;
   } catch (x) {
@@ -593,7 +595,7 @@ async function handle(env, b, req, ctx) {
     const unit = UNITS[me.key.split(':')[0] + ':ops'], saved = acct.rec && acct.rec.profile;
     return { user: me.user, role: me.m ? acct.role : 'hod', profile: saved || (unit && (await profilesOf({ ...env, F: folderOf(env, unit) }))[me.user]) || {} };
   }
-  if (me.m && b.action === 'select_plant') return mgmtSession(env, me.user, acct, String(b.plant), false);
+  if (me.m && b.action === 'select_plant') return mgmtSession(env, me.user, acct, String(b.plant), false, me.l);
   if (me.mc && b.action !== 'change_password') throw new Error('Please change your password first.');
   env = { ...env, F: me.m ? '' : folderOf(env, me.unit) };
   if (me.role === 'mgmt' && me.unit.type !== 'ops' && ['closure', 'measurement', 'notif_add'].includes(b.action)) throw new Error('Management users have view-only access.');

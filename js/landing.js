@@ -21,7 +21,7 @@ for(const id of["#pl","#sc"]){const x=$(id);(x.closest("label")||x).style.displa
 $("#lf").onsubmit=async ev=>{ev.preventDefault();$("#go").disabled=true;$("#err").textContent="";
  try{let r,j;
   if(!/^https:\/\//i.test(C.url||""))throw new Error("The server address is not set. Open js/config.js and paste your Worker address (it starts with https://).");
-  try{r=await fetch(C.url,{method:"POST",body:JSON.stringify({action:"login",...picked(),username:$("#u").value.trim(),password:$("#p").value})})}
+  try{r=await fetch(C.url,{method:"POST",body:JSON.stringify({action:"login",remember:matchMedia("(display-mode: standalone)").matches||matchMedia("(display-mode: window-controls-overlay)").matches||navigator.standalone===true,...picked(),username:$("#u").value.trim(),password:$("#p").value})})}
   catch(_){throw new Error("Cannot reach the server. Check the URL in config.js and your network connection.")}
   try{j=await r.json()}catch(_){throw new Error("The server sent an unexpected reply (HTTP "+r.status+"). Check the Worker address in js/config.js, and that the Worker is deployed.")}
   if(j.error)throw new Error(j.error);

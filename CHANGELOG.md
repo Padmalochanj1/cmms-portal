@@ -1,5 +1,10 @@
 # Plant Management Portal: Change Log
 
+## 17 Dec 2026
+**Stay signed in in the installed app (PWA)** (Worker 5.3, new website files)
+- When the portal is opened as an installed app (desktop or phone), the sign-in is kept for up to 30 days, so the user does not sign in again after closing the app. In a normal browser tab the sign-in still ends when the tab is closed (6 hours at most). Sign out, a password reset or removal by an administrator ends it at once. The Super Admin is never kept signed in.
+- New file `js/keep.js` (first script on every page). Worker: sign-in accepts `remember`; the token carries a long-session flag.
+
 ## 12 Dec 2026 (2)
 - PMPX logo image replaces the PMPX text on the sign-in page and in the header of every application page. App and browser icons are unchanged.
 
