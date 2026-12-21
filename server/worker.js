@@ -1,3 +1,8 @@
+// Version 5.4, 19.12.2026
+// Limits are visible only to the administrator and to management (view only). Other users never receive them: load sends no limits and blanks the acceptance criteria of reading items; order_detail removes the limits (and Watch flag) from saved readings; the new action limit_check tells the checklist only which items have no limit (missing) or are decided by hand (manual).
+// Limits for measuring items, equipment wise (limits.json in each section folder): a reading is mandatory and numeric, and OK / NOT OK is decided by the Worker from the reading and the limit of that equipment (equipment limit, else the type default).
+// With requireLimits true a checklist cannot be saved while an item has no limit. A reading inside the limit but beyond a Watch value stays OK and is flagged Watch. Outside the limit it is NOT OK and needs a note (more than 20 characters), which gives ATTENTION as before.
+// New actions limits_get and limits_save (administrator); load returns the limits; every saved item keeps the limit it was judged against.
 // Version 5.3, 17.12.2026
 // Stay signed in in the installed app (PWA): sign-in with remember:true gives a 30-day session (6 hours otherwise); super admin always 6 hours. A password reset or removal still ends it.
 // Version 5.2, 10.12.2026
@@ -383,6 +388,82 @@ async function ensureAttentionNotification(env, closure, measurement) {
   throw new Error('The server is busy. Please try again.');
 }
 
+// ---------- Limits for measuring items (limits.json in the section folder) ----------
+// { rev, requireLimits, defaults: { itemId: { min, max, wmin, wmax } }, equipment: { eqId: { itemId: { min, max, wmin, wmax } } }, by, at }
+// min / max = the limit (a reading outside it is NOT OK); wmin / wmax = Watch values inside the limit (a reading beyond them is OK but flagged Watch).
+// An equipment limit replaces the type default of the same item as a whole; no entry means the default is used.
+const LIM_KEYS = ['min', 'max', 'wmin', 'wmax'];
+const numOrNull = v => (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) ? null : Number(v);
+function limitFor(lm, eq, id) {
+  if (!lm) return null;
+  const e = lm.equipment && own(lm.equipment, eq) && lm.equipment[eq] && own(lm.equipment[eq], id) ? lm.equipment[eq][id] : null;
+  const o = e || (lm.defaults && own(lm.defaults, id) ? lm.defaults[id] : null);
+  if (!o || typeof o !== 'object') return null;
+  const r = {}; let any = false;
+  for (const k of LIM_KEYS) { const v = numOrNull(o[k]); if (v !== null && Number.isFinite(v)) { r[k] = v; if (k === 'min' || k === 'max') any = true; } }
+  return any ? r : null;
+}
+function judge(l, v) {
+  if ((l.min !== undefined && v < l.min) || (l.max !== undefined && v > l.max)) return { ok: 'NOT OK', watch: false };
+  return { ok: 'OK', watch: (l.wmin !== undefined && v < l.wmin) || (l.wmax !== undefined && v > l.wmax) };
+}
+// Called when a checklist is saved: reading items need a number; the result of an item with a limit is decided here, whatever the browser sent.
+async function applyLimits(env, rec) {
+  if (!Array.isArray(rec.items) || !rec.items.length) throw new Error('Invalid checklist.');
+  const lib = {};
+  for (const r of ((((await readCached(env, 'master.json')).data) || {}).library || [])) lib[r.id] = r;
+  if (!rec.items.some(it => it && lib[it.id] && lib[it.id].readReq === 'Yes')) return rec;
+  const lm = (await read(env, 'limits.json')).data, eq = String(rec.eq || '');
+  rec.items = rec.items.map(it => {
+    const r = it && lib[it.id];
+    if (!r || r.readReq !== 'Yes') return it;
+    const raw = it.reading, v = typeof raw === 'number' ? raw : (typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN);
+    if (!Number.isFinite(v)) throw new Error('Enter a number as the reading for "' + r.item + '".');
+    const o = { ...it, reading: v, unit: r.unit || it.unit || '', criteria: r.criteria || '' };
+    const l = limitFor(lm, eq, r.id);
+    if (!l) {
+      if (lm && lm.requireLimits === true) throw new Error('No limit is set for "' + r.item + '" on ' + eq + '. The administrator must set it on the Limits page before this checklist can be saved.');
+      return o;                                  // no limit and not required: the person decides OK / NOT OK as before
+    }
+    const j = judge(l, v), note = String(o.notes || '').trim();
+    if (j.ok === 'NOT OK' && note.length <= 20) throw new Error('The reading of "' + r.item + '" is NOT OK. Write a note of more than 20 characters in its Notes box and save again.');
+    Object.assign(o, l, { ok: j.ok, result: j.ok === 'OK' ? 'PASS' : 'ATTENTION', auto: true });
+    if (j.watch) o.watch = true; else delete o.watch;
+    return o;
+  });
+  return rec;
+}
+async function saveLimits(env, b, me) {
+  const inp = b.limits;
+  if (!inp || typeof inp !== 'object') throw new Error('Invalid data');
+  const m = (await read(env, 'master.json')).data || {}, items = {};
+  for (const r of (m.library || [])) if (r.readReq === 'Yes') items[r.id] = r;
+  const eqs = new Set((m.equipment || []).map(e => e.id));
+  const one = (o, where) => {
+    if (!o || typeof o !== 'object') return null;
+    const r = {};
+    for (const k of LIM_KEYS) { const v = numOrNull(o[k]); if (v !== null && !Number.isFinite(v)) throw new Error('Limits must be numbers (' + where + ').'); if (v !== null) r[k] = v; }
+    if (r.min === undefined && r.max === undefined) { if (Object.keys(r).length) throw new Error('Enter a minimum or a maximum (' + where + ').'); return null; }
+    if (r.min !== undefined && r.max !== undefined && r.min > r.max) throw new Error('The minimum is above the maximum (' + where + ').');
+    if (r.wmin !== undefined && (r.min === undefined || r.wmin < r.min || (r.max !== undefined && r.wmin > r.max))) throw new Error('"Watch below" needs a minimum and must lie inside the limit (' + where + ').');
+    if (r.wmax !== undefined && (r.max === undefined || r.wmax > r.max || (r.min !== undefined && r.wmax < r.min))) throw new Error('"Watch above" needs a maximum and must lie inside the limit (' + where + ').');
+    return r;
+  };
+  const defaults = {}, equipment = {};
+  for (const [id, o] of Object.entries(inp.defaults || {})) { if (!items[id]) continue; const c = one(o, id); if (c) defaults[id] = c; }
+  for (const [eq, byItem] of Object.entries(inp.equipment || {})) {
+    if (!eqs.has(eq) || !byItem || typeof byItem !== 'object') continue;
+    for (const [id, o] of Object.entries(byItem)) { if (!items[id]) continue; const c = one(o, eq + ' / ' + id); if (c) (equipment[eq] = equipment[eq] || {})[id] = c; }
+  }
+  const f = await read(env, 'limits.json'), cur = f.data;
+  if (((cur && cur.rev) || 0) !== (Number(inp.rev) || 0)) throw new Error('The limits were changed by someone else. Reload the Limits page and try again.');
+  const out = { rev: ((cur && cur.rev) || 0) + 1, requireLimits: inp.requireLimits === true, defaults, equipment, by: me.user, at: new Date().toISOString() };
+  const r = await write(env, 'limits.json', out, f.sha, 'limits by ' + me.user);
+  if (!r.ok) throw new Error('GitHub write failed: ' + r.status);
+  return { ok: true, limits: out };
+}
+const seeLimits = me => me.role === 'admin' || me.role === 'mgmt';
+const hideCriteria = m => ({ ...m, library: (m.library || []).map(r => r.readReq === 'Yes' ? { ...r, criteria: '' } : r) });
 async function addRecord(env, dir, rec, me) {
   let measurementForClosure = null;
   if (dir === 'closures') {                       // keep only known fields; start and end times are required to close an order
@@ -393,7 +474,7 @@ async function addRecord(env, dir, rec, me) {
     if ((r2.start && !T.test(r2.start)) || (r2.end && !T.test(r2.end))) throw new Error('Enter the times as hours and minutes.');
     if (r2.action === 'Closed' && (!r2.start || !r2.end)) throw new Error('Enter the start time and end time before closing the order.');
     rec = r2;
-  } else rec = clean(rec);
+  } else { rec = clean(rec); if (dir === 'measurements') rec = await applyLimits(env, rec); }
 
   for (let i = 0; i < 4; i++) {
     const path = dir + '/' + rec.due + '.json', f = await read(env, path), list = f.data || [];
@@ -634,9 +715,18 @@ async function handle(env, b, req, ctx) {
   if (b.action === 'order_detail') {            // read-only, every role
     if (!DATE_RE.test(String(b.due)) || !/^[A-Za-z0-9_.-]{3,70}$/.test(String(b.no))) throw new Error('Invalid order.');
     const closure = ((await read(env, 'closures/' + b.due + '.json')).data || []).find(x => x.no === b.no) || null;
-    const measurement = ((await read(env, 'measurements/' + b.due + '.json')).data || []).find(x => x.no === b.no) || null;
+    let measurement = ((await read(env, 'measurements/' + b.due + '.json')).data || []).find(x => x.no === b.no) || null;
+    if (measurement && !seeLimits(me)) {          // other users never see the limits or the criteria of reading items
+      const lib = {}; for (const r of ((((await readCached(env, 'master.json')).data) || {}).library || [])) lib[r.id] = r;
+      measurement = { ...measurement, items: (measurement.items || []).map(it => { if (!(lib[it.id] && lib[it.id].readReq === 'Yes')) return it; const { min, max, wmin, wmax, watch, auto, ...rest } = it; return { ...rest, criteria: '' }; }) };
+    }
     const extra = (await readExtras(env, [b.due.slice(0, 7)])).find(x => x.no === b.no) || null;
     return { closure, measurement, extra };
+  }
+  if (b.action === 'limit_check') {              // for the checklist of users who cannot see limits: which reading items have no limit on this equipment
+    const ids = Array.isArray(b.ids) ? b.ids.slice(0, 100).map(String) : [], eq = String(b.eq || '').slice(0, 40), lm = (await read(env, 'limits.json')).data, missing = [], manual = [];
+    for (const id of ids) if (!limitFor(lm, eq, id)) (lm && lm.requireLimits === true ? missing : manual).push(id);
+    return { missing, manual };
   }
   if (b.action === 'notif_add') return addNotif(env, b.rec, me);
   if (b.action === 'order_add') return addAdditional(env, b.rec, me);       // every role, including Management
@@ -646,7 +736,7 @@ async function handle(env, b, req, ctx) {
     let m = (await read(env, 'master.json')).data;
     if (!m && me.unit.blank) m = { settings: { freqs: ['Daily', 'Weekly', 'Fortnightly', 'Monthly', 'Quarterly', 'Half-Yearly', 'Yearly'], intervals: [1, 7, 14, 30, 90, 180, 365], defaultStart: '2026-01-01' }, types: [], areas: {}, ticks: {}, equipment: [], library: [] };
     if (!m) throw new Error((env.F || '') + 'master.json not found in repo "' + env.GH_REPO + '". Check GH_REPO, that master.json is in the repo root, and that the token has access to this repo.');
-    return { master: m, closures: (await read(env, 'closures/' + b.date + '.json')).data || [], measurements: ((await read(env, 'measurements/' + b.date + '.json')).data || []).map(x => ({ no: x.no })),
+    return { master: seeLimits(me) ? m : hideCriteria(m), limits: seeLimits(me) ? ((await readCached(env, 'limits.json')).data || null) : null, closures: (await read(env, 'closures/' + b.date + '.json')).data || [], measurements: ((await read(env, 'measurements/' + b.date + '.json')).data || []).map(x => ({ no: x.no })),
       names: Object.fromEntries(Object.entries(await profilesOf(env)).filter(([, v]) => v && v.name).map(([k, v]) => [k, v.name])),
       extras: await readExtras(env, monthsBetween(isoDay(Date.parse(b.date) - 14 * 864e5), isoDay(Date.parse(b.date) + 7 * 864e5))) };
   }
@@ -676,6 +766,8 @@ async function handle(env, b, req, ctx) {
   }
   if (me.role !== 'admin') throw new Error('Admin access only.');
   if (b.action === 'history') return { closures: (await read(env, 'closures/' + b.date + '.json')).data || [], measurements: (await read(env, 'measurements/' + b.date + '.json')).data || [] };
+  if (b.action === 'limits_get') return { limits: (await read(env, 'limits.json')).data || null };
+  if (b.action === 'limits_save') return saveLimits(env, b, me);
   if (b.action === 'master') {
     if (!b.master || !Array.isArray(b.master.equipment)) throw new Error('Invalid data');
     const r = await write(env, 'master.json', b.master, (await read(env, 'master.json')).sha, 'master by ' + me.user);

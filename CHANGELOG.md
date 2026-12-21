@@ -1,5 +1,16 @@
 # Plant Management Portal: Change Log
 
+## 19 Dec 2026
+**Limits for measuring items, equipment wise** (Worker 5.4, new website files, new `limits.json` in the Electrical data folder of each plant)
+- Every check item that needs a reading is now mandatory and must be a number. OK / NOT OK of such an item is no longer chosen by hand: it is decided from the reading and the limit of that equipment. Below the minimum or above the maximum is NOT OK (a note of more than 20 characters is needed, then Attention and the corrective order follow as before). Inside the limit it is OK.
+- Optional Watch values: a reading inside the limit but below Watch below or above Watch above stays OK and shows a Watch flag (no corrective order).
+- Admin, new tab **Limits**: choose the equipment type, set the type default for each item, then set the limit of single equipment (or many at once with Area and Search, then Apply). An equipment limit replaces the type default of that item. A count shows how many equipment and items still have no limit. The option **Require a limit for every measuring item** is on: a checklist cannot be saved while one of its reading items has no limit. Switch the option off and press Save limits to allow manual OK / NOT OK where no limit is set.
+- Checklist closing shows a Limit column and decides the result while the reading is typed. The Worker repeats the check when the checklist is saved, so the browser cannot bypass a limit.
+- **Limits are visible only to the administrator and to management (view only).** Other users do not receive the limits at all (not in the data sent to their browser, not in the order details). On their checklist there is no Limit column, the acceptance criteria text of reading items is left empty, and OK / NOT OK of a reading item is shown as "Decided when saved". They enter the readings; the Worker decides when the checklist is saved. If a reading is NOT OK they get a message to write a note (more than 20 characters) and save again. If an item has no limit, the checklist shows it as Blocked. New Worker action `limit_check`.
+- Each saved reading keeps the limit it was judged against, shown in the Maintenance order history and the order details. Changing a limit later does not change saved records.
+- New files: `limits.json` in `coal-washery-ei/`, `coke-oven-ei/` and `rmhs-ei/` of the data repo. They start with the numbers already written in the acceptance criteria (bearing temperature 80, vibration 4.5, current imbalance 10, polarization index 2, busbar insulation 500). Every other limit must be entered on the Limits tab. A section without `limits.json` (for example Mechanical) works as before, except that a reading must be a number.
+- Changed files: `server/worker.js`, `js/app.js`, `js/logic.js`, `css/style.css`, `sw.js`.
+
 ## 17 Dec 2026
 **Stay signed in in the installed app (PWA)** (Worker 5.3, new website files)
 - When the portal is opened as an installed app (desktop or phone), the sign-in is kept for up to 30 days, so the user does not sign in again after closing the app. In a normal browser tab the sign-in still ends when the tab is closed (6 hours at most). Sign out, a password reset or removal by an administrator ends it at once. The Super Admin is never kept signed in.

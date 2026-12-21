@@ -38,4 +38,11 @@ function level(M,E){const wk=M.settings.intervals.map((_,i)=>WK[i]||0),ai={};Obj
  for(let j=0;j<7;j++){const day=((d0-1+j)%7)+1,per={day,work:0,areas:[]},am={};for(let k=cuts[j];k<cuts[j+1];k++){const x=list[k];res.day[x.e.id]=day;per.work+=x.w;if(x.w>0){am[x.e.loc]=(am[x.e.loc]||0)+1}}
   per.areas=Object.keys(am).map(a=>({area:a,n:am[a]}));res.perDay.push(per)}
  return res}
-g.CMMS={dn,iso,wd,orders,items,CODES,series,level};if(typeof module!=="undefined")module.exports=g.CMMS})(typeof window!=="undefined"?window:globalThis);
+// Limits of measuring items (limits.json). An equipment limit replaces the type default of the same item as a whole.
+// min / max = the limit (outside it NOT OK); wmin / wmax = Watch values inside the limit (beyond them OK, flagged Watch). Same rule as in worker.js.
+const LK=["min","max","wmin","wmax"],own=(o,k)=>!!o&&Object.prototype.hasOwnProperty.call(o,k);
+function limitOf(LM,eq,id){if(!LM)return null;const e=own(LM.equipment,eq)&&own(LM.equipment[eq],id)?LM.equipment[eq][id]:null,o=e||(own(LM.defaults,id)?LM.defaults[id]:null);if(!o||typeof o!=="object")return null;
+ const r={};let any=false;for(const k of LK){if(o[k]===undefined||o[k]===null||o[k]==="")continue;const v=Number(o[k]);if(Number.isFinite(v)){r[k]=v;if(k==="min"||k==="max")any=true}}return any?r:null}
+const judge=(l,v)=>(l.min!==undefined&&v<l.min)||(l.max!==undefined&&v>l.max)?{ok:"NOT OK",watch:false}:{ok:"OK",watch:(l.wmin!==undefined&&v<l.wmin)||(l.wmax!==undefined&&v>l.wmax)};
+const limText=(l,u)=>{if(!l||(l.min===undefined&&l.max===undefined))return"";const t=l.min!==undefined&&l.max!==undefined?l.min+" to "+l.max:l.max!==undefined?"\u2264 "+l.max:"\u2265 "+l.min;return t+(u?" "+u:"")};
+g.CMMS={dn,iso,wd,orders,items,CODES,series,level,limitOf,judge,limText};if(typeof module!=="undefined")module.exports=g.CMMS})(typeof window!=="undefined"?window:globalThis);

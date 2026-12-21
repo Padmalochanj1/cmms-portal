@@ -24,3 +24,10 @@ server/worker.js      Cloudflare Worker code (for reference; it is deployed in C
 
 ## Start and end time (Electrical)
 Every maintenance order has a Start time and End time on Order closing and Closure report. Both are required to Close an order (optional when deferring). They are saved with the closure record and shown in the Admin closure history with the duration. A time typed but not yet saved is kept in the browser on the same computer.
+
+## Limits for measuring items
+Each Electrical section has a `limits.json` in its data folder: `{ rev, requireLimits, defaults: { itemId: {min,max,wmin,wmax} }, equipment: { equipmentId: { itemId: {min,max,wmin,wmax} } } }`.
+- min / max: the limit. A reading outside it is NOT OK. wmin / wmax: Watch values inside the limit.
+- An equipment limit replaces the type default of that item as a whole. The files are edited on Admin, Limits (the Worker keeps `rev` so two administrators cannot overwrite each other).
+- `requireLimits: true` blocks saving a checklist while a reading item has no limit.
+- Limits are shown only to the administrator and management. Other users never receive them; the Worker decides OK / NOT OK when a checklist is saved.

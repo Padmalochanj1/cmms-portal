@@ -149,3 +149,11 @@ main#view{margin:22px 26px 28px;min-height:calc(100vh - 190px)}
 @media(max-width:900px){nav#nav{width:100%;padding:9px 16px}main#view{margin:18px 16px 24px;padding:18px}}
 @media(max-width:680px){header{padding:12px 14px;min-height:68px}header:before{width:84px;height:38px}header h1{font-size:16px}.hdr{gap:5px}.hdr button,.hdr a{padding:6px 9px;font-size:12px}nav#nav{position:sticky;top:68px;width:100%;min-height:52px;flex-direction:row;align-items:center;gap:6px;padding:8px 12px;overflow-x:auto;overflow-y:hidden}nav#nav button{width:auto;flex:0 0 auto;min-height:36px;padding:8px 12px;white-space:nowrap;font-size:12px}nav#nav button.on{box-shadow:inset 0 -2px #60a5fa}main#view{margin:12px 10px 16px;padding:14px;min-height:calc(100vh - 180px);border-radius:13px}}
 @media print{nav#nav{display:none!important}main#view{margin:0;padding:0;border:0;box-shadow:none;background:#fff}}
+
+/* Limits for measuring items */
+.chip.Watch{color:#b45309}.lim b{font-weight:600}.nolim{color:var(--bad);font-weight:600}
+.auto{display:inline-block;min-width:70px;font-weight:600}.auto.ok{color:var(--ok)}.auto.bad{color:var(--bad)}.auto.wait{color:var(--mut);font-weight:400}
+td input[data-k=reading]{width:90px}.lm td input[type=number]{width:84px}.lm tr.own td{background:rgba(37,99,235,.07)}
+.cov{display:flex;flex-wrap:wrap;gap:6px 22px;margin:10px 0}.cov span{color:var(--mut)}.cov b{color:var(--ink)}
+.lmwarn{border:1px solid var(--bad);color:var(--bad);border-radius:6px;padding:8px 12px;margin:10px 0}
+
