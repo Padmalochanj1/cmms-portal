@@ -1,3 +1,6 @@
+// Version 5.5, 22.12.2026
+// Materials module for the Electrical sections (unit flag mat): materials.json (catalogue, a SAP code is added once), stock.json (current quantities, changed atomically), stock-log/YYYY-MM.json (history).
+// Actions mat_load, mat_log, mat_issue (admin, user), mat_add, mat_import, mat_update, mat_stockin (admin, management), mat_adjust (admin). notif_add can carry materials consumed: the stock is checked and deducted first, and put back if the notification cannot be saved.
 // Version 5.4, 19.12.2026
 // Limits are visible only to the administrator and to management (view only). Other users never receive them: load sends no limits and blanks the acceptance criteria of reading items; order_detail removes the limits (and Watch flag) from saved readings; the new action limit_check tells the checklist only which items have no limit (missing) or are decided by hand (manual).
 // Limits for measuring items, equipment wise (limits.json in each section folder): a reading is mandatory and numeric, and OK / NOT OK is decided by the Worker from the reading and the limit of that equipment (equipment limit, else the type default).
@@ -227,9 +230,9 @@ async function adminReset(env, b, me) {
 }
 // Plant + section units. Add a line here (and a USERS secret) to open a new section, e.g. Operation.
 const UNITS = {
-  'coal-washery:ei': { name: 'Coal Washery Electrical', folder: 'coal-washery-ei/', folderVar: 'CW_FOLDER', users: 'USERS', roles: ['admin', 'user', 'mgmt'] },   // CW_FOLDER = root keeps the data at the repo top level
-  'coke-oven:ei': { name: 'Coke Oven Electrical', folder: 'coke-oven-ei/', users: 'USERS_COKE_OVEN_EI', roles: ['admin', 'user', 'mgmt'] },
-  'rmhs:ei': { name: 'RMHS Electrical', folder: 'rmhs-ei/', users: 'USERS_RMHS_EI', roles: ['admin', 'user', 'mgmt'] },
+  'coal-washery:ei': { name: 'Coal Washery Electrical', mat: true, folder: 'coal-washery-ei/', folderVar: 'CW_FOLDER', users: 'USERS', roles: ['admin', 'user', 'mgmt'] },   // CW_FOLDER = root keeps the data at the repo top level
+  'coke-oven:ei': { name: 'Coke Oven Electrical', mat: true, folder: 'coke-oven-ei/', users: 'USERS_COKE_OVEN_EI', roles: ['admin', 'user', 'mgmt'] },
+  'rmhs:ei': { name: 'RMHS Electrical', mat: true, folder: 'rmhs-ei/', users: 'USERS_RMHS_EI', roles: ['admin', 'user', 'mgmt'] },
   'coal-washery:mech': { name: 'Coal Washery Mechanical', folder: 'coal-washery-mech/', users: 'USERS_COAL_WASHERY_MECH', blank: true, roles: ['admin', 'user', 'mgmt'] },
   'coke-oven:mech': { name: 'Coke Oven Mechanical', folder: 'coke-oven-mech/', users: 'USERS_COKE_OVEN_MECH', blank: true, roles: ['admin', 'user', 'mgmt'] },
   'coke-oven:ops': { name: 'Coke Oven Operation', folder: 'coke-oven-dpr/', users: 'USERS_COKE_OVEN_OPS', type: 'ops', roles: ['admin', 'entry', 'mgmt', 'hod'], hodSections: ['ei', 'mech', 'ops'] },   // roles: admin = Administrator, entry = Data Entry, mgmt = Management, hod = HOD (view only, every section of the plant)
@@ -462,6 +465,197 @@ async function saveLimits(env, b, me) {
   if (!r.ok) throw new Error('GitHub write failed: ' + r.status);
   return { ok: true, limits: out };
 }
+// ---------- Materials (the Electrical sections, unit flag mat) ----------
+// materials.json = { items: [{ sap, key, desc, unit, loc, min, make, grp, by, at }] }   the catalogue; a material is added once, only its quantity changes afterwards
+// stock.json = { rev, q: { key: quantity }, done: [request ids] }   the current quantities; this small file is checked and changed in one atomic write (sha), so stock can never go below zero
+// stock-log/YYYY-MM.json = [{ id, at, date, by, type, sap, desc, unit, qty (signed), bal, eq, eqName, area, ref, note, notif }]   the history; nothing is deleted
+const matKey = s => { const t = String(s || '').toUpperCase().replace(/\s+/g, ''); return /^\d+$/.test(t) ? (t.replace(/^0+/, '') || '0') : t; };   // 000012345 and 12345 are the same SAP code
+const descKey = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const SAP_RE = /^[A-Z0-9][A-Z0-9._\/-]{0,39}$/, WHOLE = new Set(['nos', 'no', 'pcs', 'pc', 'set', 'sets', 'pair', 'pairs', 'each', 'ea']);
+const r3 = x => Math.round(x * 1000) / 1000, txt = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
+const opDate = () => new Date(Date.now() + 19800000 - 21600000).toISOString().slice(0, 10);     // operating day: IST, day starts at 06:00
+function qtyOf(v, unit, what, zeroOk) {
+  const n = typeof v === 'number' ? v : (typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN);
+  if (!Number.isFinite(n) || n < 0 || (!zeroOk && n === 0)) throw new Error(what + ' must be a number' + (zeroOk ? '.' : ' above zero.'));
+  if (n > 1e7) throw new Error(what + ' is too large.');
+  if (WHOLE.has(String(unit).toLowerCase()) && !Number.isInteger(n)) throw new Error(what + ' must be a whole number (unit ' + unit + ').');
+  return r3(n);
+}
+const simDesc = (a, b) => { const x = new Set(descKey(a).split(' ')), y = new Set(descKey(b).split(' ')); if (x.size < 2 || y.size < 2) return 0; let i = 0; for (const t of x) if (y.has(t)) i++; return i / (x.size + y.size - i); };
+const matCatalogue = async (env, fresh) => { const f = fresh ? await read(env, 'materials.json') : await readCached(env, 'materials.json'); return { items: f.data && Array.isArray(f.data.items) ? f.data.items : [], sha: f.sha }; };
+// moves: [{ key, d }] (change) or [{ key, to }] (set to a counted quantity). meta: { reqId, unmark, label, msg }. All or nothing; a request id already done is not repeated.
+async function stockMove(env, moves, meta) {
+  for (let i = 0; i < 6; i++) {
+    const f = await read(env, 'stock.json'), cur = f.data && f.data.q ? f.data : { rev: 0, q: {}, done: [] }, done = Array.isArray(cur.done) ? cur.done : [];
+    if (meta.reqId && !meta.unmark && done.includes(meta.reqId)) return { duplicate: true, bal: {}, delta: {} };
+    const q = { ...cur.q }, bal = {}, delta = {};
+    for (const m of moves) {
+      const before = q[m.key] || 0, nv = r3(m.to !== undefined ? m.to : before + m.d);
+      if (nv < 0) throw new Error('Not enough stock of ' + ((meta.label && meta.label[m.key]) || m.key) + ' (available ' + before + ').');
+      q[m.key] = nv; bal[m.key] = nv; delta[m.key] = r3(nv - before);
+    }
+    const nd = meta.unmark ? done.filter(x => x !== meta.reqId) : (meta.reqId ? [...done, meta.reqId].slice(-400) : done);
+    const res = await write(env, 'stock.json', { rev: (cur.rev || 0) + 1, q, done: nd }, f.sha, meta.msg || 'stock');
+    if (res.ok) return { duplicate: false, bal, delta };
+    if (res.status !== 409 && res.status !== 422) throw new Error('GitHub write failed: ' + res.status);
+  }
+  throw new Error('The server is busy. Please try again.');
+}
+async function stockLog(env, entries) {            // the history; the stock file is the truth, so a failure here is not shown to the user
+  if (!entries.length) return;
+  const path = 'stock-log/' + entries[0].date.slice(0, 7) + '.json';
+  for (let i = 0; i < 5; i++) {
+    const f = await read(env, path), list = Array.isArray(f.data) ? f.data : [];
+    const r = await write(env, path, [...list, ...entries], f.sha, 'stock log');
+    if (r.ok || (r.status !== 409 && r.status !== 422)) return;
+  }
+}
+const logEntry = (me, type, it, qty, bal, x) => ({ id: crypto.randomUUID(), at: new Date().toISOString(), date: opDate(), by: me.user, type, sap: it.sap, desc: it.desc, unit: it.unit, qty, bal, eq: x.eq || '', eqName: x.eqName || '', area: x.area || '', ref: x.ref || '', note: x.note || '', notif: x.notif || '' });
+// Issue of material (one or more lines). Used by mat_issue and by the notification page.
+async function stockOut(env, me, lines, ctx) {
+  if (!Array.isArray(lines) || !lines.length || lines.length > 25) throw new Error('Choose 1 to 25 materials.');
+  const by = new Map((await matCatalogue(env, true)).items.map(i => [i.key, i])), merged = new Map(), label = {};
+  for (const l of lines) {
+    const key = matKey(l && l.sap), it = by.get(key);
+    if (!it) throw new Error('Material ' + txt(l && l.sap, 40) + ' is not in the stock list.');
+    merged.set(key, r3((merged.get(key) || 0) + qtyOf(l.qty, it.unit, 'Quantity of ' + it.sap))); label[key] = it.sap + ' (' + it.desc + ')';
+  }
+  const moves = [...merged].map(([key, q]) => ({ key, d: -q })), res = await stockMove(env, moves, { reqId: ctx.reqId, label, msg: 'issue by ' + me.user });
+  const out = moves.map(m => { const it = by.get(m.key); return { sap: it.sap, desc: it.desc, unit: it.unit, loc: it.loc, qty: -m.d }; });
+  if (res.duplicate) return { duplicate: true, lines: out, bal: {} };
+  await stockLog(env, moves.map(m => logEntry(me, 'ISSUE', by.get(m.key), m.d, res.bal[m.key], ctx)));
+  return { duplicate: false, lines: out, bal: res.bal };
+}
+async function stockBack(env, me, lines, ctx) {      // puts an issue back (notification could not be saved)
+  const by = new Map((await matCatalogue(env, true)).items.map(i => [i.key, i])), moves = lines.map(l => ({ key: matKey(l.sap), d: l.qty }));
+  const res = await stockMove(env, moves, { reqId: ctx.reqId, unmark: true, msg: 'issue reversed' });
+  await stockLog(env, moves.map(m => logEntry(me, 'REVERSAL', by.get(m.key) || { sap: m.key, desc: '', unit: '' }, m.d, res.bal[m.key], { ...ctx, note: 'Notification could not be saved' })));
+}
+function newItem(b, me) {
+  const sap = txt(b.sap, 40).toUpperCase().replace(/\s+/g, ''), desc = txt(b.desc, 200), unit = txt(b.unit, 12), loc = txt(b.loc, 60);
+  if (!SAP_RE.test(sap)) throw new Error('Enter a valid SAP code (letters, digits and . _ / - only).');
+  if (desc.length < 3) throw new Error('Enter the material description.');
+  if (!unit) throw new Error('Enter the unit (Nos, m, kg, ...).');
+  if (!loc) throw new Error('Enter the storage location.');
+  const qty = qtyOf(b.qty === '' || b.qty == null ? 0 : b.qty, unit, 'Quantity', true), min = b.min === '' || b.min == null ? null : qtyOf(b.min, unit, 'Minimum stock', true);
+  return { qty, item: { sap, key: matKey(sap), desc, unit, loc, min, make: txt(b.make, 100), grp: txt(b.grp, 60), by: me.user, at: new Date().toISOString() } };
+}
+async function matAdd(env, b, me) {
+  const { qty, item } = newItem(b, me);
+  for (let i = 0; i < 6; i++) {
+    const f = await read(env, 'materials.json'), items = f.data && Array.isArray(f.data.items) ? f.data.items : [];
+    const same = items.find(x => x.key === item.key);
+    if (same) throw new Error('SAP code ' + same.sap + ' is already in the stock list (' + same.desc + '). A material is added only once. Use Add stock to change its quantity.');
+    const dk = descKey(item.desc), dup = items.find(x => descKey(x.desc) === dk);
+    if (dup) throw new Error('This description is already used by SAP code ' + dup.sap + '. Use Add stock for that material.');
+    if (b.confirmSimilar !== true) { const sim = items.filter(x => simDesc(x.desc, item.desc) >= 0.8).slice(0, 5); if (sim.length) return { needsConfirm: true, similar: sim.map(x => ({ sap: x.sap, desc: x.desc })) }; }
+    if (items.length >= 20000) throw new Error('The stock list is full.');
+    const r = await write(env, 'materials.json', { items: [...items, item] }, f.sha, 'material ' + item.sap + ' by ' + me.user);
+    if (r.ok) {
+      if (qty > 0) {
+        try { const m = await stockMove(env, [{ key: item.key, d: qty }], { msg: 'opening stock ' + item.sap }); await stockLog(env, [logEntry(me, 'OPENING', item, qty, m.bal[item.key], { note: 'Opening quantity' })]); }
+        catch (e) { throw new Error('The material was added, but its quantity could not be saved. Use Add stock to enter it.'); }
+      }
+      return { ok: true };
+    }
+    if (r.status !== 409 && r.status !== 422) throw new Error('GitHub write failed: ' + r.status);
+  }
+  throw new Error('The server is busy. Please try again.');
+}
+async function matImport(env, b, me) {              // rows of a CSV file; every row is checked like Add material, a duplicate is rejected and reported
+  const rows = Array.isArray(b.rows) ? b.rows.slice(0, 400) : [];
+  if (!rows.length) throw new Error('No rows.');
+  for (let i = 0; i < 6; i++) {
+    const f = await read(env, 'materials.json'), items = f.data && Array.isArray(f.data.items) ? f.data.items : [], keys = new Set(items.map(x => x.key)), descs = new Set(items.map(x => descKey(x.desc))), added = [], rejected = [];
+    rows.forEach((row, n) => {
+      try {
+        const { qty, item } = newItem(row, me), dk = descKey(item.desc);
+        if (keys.has(item.key)) throw new Error('SAP code already in the stock list');
+        if (descs.has(dk)) throw new Error('Description already in the stock list');
+        if (items.length + added.length >= 20000) throw new Error('The stock list is full');
+        keys.add(item.key); descs.add(dk); added.push({ qty, item });
+      } catch (e) { rejected.push({ row: (Number(b.start) || 0) + n + 1, sap: txt(row && row.sap, 40), reason: e.message }); }
+    });
+    if (!added.length) return { added: 0, rejected };
+    const r = await write(env, 'materials.json', { items: [...items, ...added.map(a => a.item)] }, f.sha, 'materials import by ' + me.user);
+    if (r.ok) {
+      const withQty = added.filter(a => a.qty > 0);
+      if (withQty.length) {
+        try { const m = await stockMove(env, withQty.map(a => ({ key: a.item.key, d: a.qty })), { msg: 'opening stock import' }); await stockLog(env, withQty.map(a => logEntry(me, 'OPENING', a.item, a.qty, m.bal[a.item.key], { note: 'Opening quantity (upload)' }))); }
+        catch (e) { throw new Error('The materials were added, but their quantities could not be saved. Use Add stock to enter them.'); }
+      }
+      return { added: added.length, rejected };
+    }
+    if (r.status !== 409 && r.status !== 422) throw new Error('GitHub write failed: ' + r.status);
+  }
+  throw new Error('The server is busy. Please try again.');
+}
+async function matUpdate(env, b, me) {
+  const key = matKey(b.sap), isAdmin = me.role === 'admin';
+  for (let i = 0; i < 6; i++) {
+    const f = await read(env, 'materials.json'), items = f.data && Array.isArray(f.data.items) ? f.data.items : [], k = items.findIndex(x => x.key === key);
+    if (k < 0) throw new Error('Material not found.');
+    const it = { ...items[k] }, loc = txt(b.loc, 60);
+    if (!loc) throw new Error('Enter the storage location.');
+    it.loc = loc; it.min = b.min === '' || b.min == null ? null : qtyOf(b.min, it.unit, 'Minimum stock', true); it.make = txt(b.make, 100); it.grp = txt(b.grp, 60);
+    if (isAdmin && b.desc !== undefined && txt(b.desc, 200) !== it.desc) {
+      const d = txt(b.desc, 200); if (d.length < 3) throw new Error('Enter the material description.');
+      if (items.some((x, j) => j !== k && descKey(x.desc) === descKey(d))) throw new Error('This description is already used by another material.');
+      it.desc = d;
+    }
+    items[k] = it;
+    const r = await write(env, 'materials.json', { items }, f.sha, 'material ' + it.sap + ' edited by ' + me.user);
+    if (r.ok) return { ok: true };
+    if (r.status !== 409 && r.status !== 422) throw new Error('GitHub write failed: ' + r.status);
+  }
+  throw new Error('The server is busy. Please try again.');
+}
+async function matHandle(env, b, me) {
+  if (!me.unit || me.unit.mat !== true) throw new Error('Materials are not available in this section.');
+  const canAdd = me.role === 'admin' || me.role === 'mgmt', isAdmin = me.role === 'admin';
+  const need = async (sap) => { const it = (await matCatalogue(env, true)).items.find(x => x.key === matKey(sap)); if (!it) throw new Error('Material not found.'); return it; };
+  if (b.action === 'mat_load') {
+    const cat = await matCatalogue(env, false), st = (await read(env, 'stock.json')).data;
+    return { items: cat.items.map(({ sap, key, desc, unit, loc, min, make, grp }) => ({ sap, key, desc, unit, loc, min, make, grp })), q: (st && st.q) || {} };
+  }
+  if (b.action === 'mat_log') {
+    if (!DATE_RE.test(String(b.from)) || !DATE_RE.test(String(b.to))) throw new Error('Invalid date');
+    const nd = Math.round((Date.parse(b.to) - Date.parse(b.from)) / 864e5) + 1;
+    if (nd < 1 || nd > 93) throw new Error('Choose a period of 1 to 93 days.');
+    const key = b.sap ? matKey(b.sap) : '', list = [];
+    for (const m of monthsBetween(b.from, b.to)) for (const x of ((await read(env, 'stock-log/' + m + '.json')).data || [])) if (x.date >= b.from && x.date <= b.to && (!key || matKey(x.sap) === key)) list.push(x);
+    list.sort((p, q) => (q.at > p.at ? 1 : -1));
+    return { list: list.slice(0, 1500), more: list.length > 1500 };
+  }
+  if (b.action === 'mat_issue') {
+    if (me.role === 'mgmt') throw new Error('Management users have view-only access to issue. Ask a user to issue the material.');
+    const mst = (await readCached(env, 'master.json')).data || {}, eq = b.eq ? (mst.equipment || []).find(x => x.id === String(b.eq)) : null, note = txt(b.note, 300);
+    if (b.eq && !eq) throw new Error('Choose the equipment from the list.');
+    if (!eq && note.length < 5) throw new Error('Choose the equipment, or write the purpose in the remarks.');
+    const reqId = /^[A-Za-z0-9-]{8,64}$/.test(String(b.reqId || '')) ? String(b.reqId) : crypto.randomUUID();
+    const r = await stockOut(env, me, [{ sap: b.sap, qty: b.qty }], { reqId, eq: eq ? eq.id : '', eqName: eq ? eq.name : '', area: eq ? eq.loc : '', note, ref: txt(b.ref, 40) });
+    return { ok: true, duplicate: r.duplicate, bal: r.bal };
+  }
+  if (!canAdd) throw new Error('Only Administrator and Management can change the stock list.');
+  if (b.action === 'mat_add') return matAdd(env, b, me);
+  if (b.action === 'mat_import') return matImport(env, b, me);
+  if (b.action === 'mat_update') return matUpdate(env, b, me);
+  if (b.action === 'mat_stockin') {
+    const it = await need(b.sap), qty = qtyOf(b.qty, it.unit, 'Quantity'), reqId = /^[A-Za-z0-9-]{8,64}$/.test(String(b.reqId || '')) ? String(b.reqId) : crypto.randomUUID();
+    const m = await stockMove(env, [{ key: it.key, d: qty }], { reqId, msg: 'stock in ' + it.sap + ' by ' + me.user });
+    if (!m.duplicate) await stockLog(env, [logEntry(me, 'RECEIPT', it, qty, m.bal[it.key], { ref: txt(b.ref, 40), note: txt(b.note, 300) })]);
+    return { ok: true, bal: m.bal };
+  }
+  if (b.action === 'mat_adjust') {
+    if (!isAdmin) throw new Error('Only the Administrator can correct stock.');
+    const it = await need(b.sap), to = qtyOf(b.qty, it.unit, 'Counted quantity', true), note = txt(b.note, 300);
+    if (note.length < 5) throw new Error('Write the reason for the correction.');
+    const m = await stockMove(env, [{ key: it.key, to }], { msg: 'stock corrected ' + it.sap + ' by ' + me.user });
+    if (m.delta[it.key] !== 0) await stockLog(env, [logEntry(me, 'ADJUST', it, m.delta[it.key], m.bal[it.key], { note })]);
+    return { ok: true, bal: m.bal };
+  }
+  throw new Error('Unknown action');
+}
 const seeLimits = me => me.role === 'admin' || me.role === 'mgmt';
 const hideCriteria = m => ({ ...m, library: (m.library || []).map(r => r.readReq === 'Yes' ? { ...r, criteria: '' } : r) });
 async function addRecord(env, dir, rec, me) {
@@ -540,17 +734,35 @@ async function addNotif(env, r, me) {
     rec.delayHours = h; rec.delayMinutes = m; rec.delay = h * 60 + m;
   }
   if (rec.type === 'Improvement') { const k = [...new Set((Array.isArray(r.kpis) ? r.kpis : []).filter(x => 'PQCDSM'.includes(x) && x.length === 1))]; if (!k.length) throw new Error('Select at least one KPI.'); rec.kpis = k; }
-  rec.id = crypto.randomUUID(); rec.by = me.user; rec.at = new Date().toISOString();
-  const path = 'notifications/' + rec.date.slice(0, 7) + '.json';
-  for (let i = 0; i < 4; i++) {
-    const f = await read(env, path), list = f.data || [];
-    const seq = list.filter(x => x.eq === rec.eq && x.date === rec.date).length + 1;   // same equipment and date: 01, 02, ...
-    rec.no = 'NTF-' + rec.eq.slice(-4) + '-' + rec.date.slice(2).replace(/-/g, '') + '-' + String(seq).padStart(2, '0'); list.push(rec);
-    const res = await write(env, path, list, f.sha, 'notification ' + rec.no);
-    if (res.ok) return { ok: true, no: rec.no };
-    if (res.status !== 409 && res.status !== 422) throw new Error('GitHub write failed: ' + res.status);
+  const reqId = /^[A-Za-z0-9-]{8,64}$/.test(String(r.reqId || '')) ? String(r.reqId) : crypto.randomUUID();
+  rec.id = reqId; rec.by = me.user; rec.at = new Date().toISOString();
+  const mats = Array.isArray(r.materials) ? r.materials : [];
+  let issued = null;
+  if (mats.length) {                                       // materials consumed: the stock is checked and deducted first (all or nothing)
+    if (!me.unit || me.unit.mat !== true) throw new Error('Materials are not available in this section.');
+    issued = await stockOut(env, me, mats, { reqId, eq: rec.eq, eqName: rec.eqName, area: rec.area, note: 'Notification: ' + rec.title.slice(0, 80), notif: rec.id });
+    rec.materials = issued.lines.map(l => ({ sap: l.sap, desc: l.desc, unit: l.unit, loc: l.loc, qty: l.qty }));
   }
-  throw new Error('The server is busy. Please try again.');
+  const path = 'notifications/' + rec.date.slice(0, 7) + '.json';
+  try {
+    for (let i = 0; i < 4; i++) {
+      const f = await read(env, path), list = f.data || [], again = list.find(x => x.id === rec.id);
+      if (again) return { ok: true, no: again.no };            // the same request sent twice
+      const seq = list.filter(x => x.eq === rec.eq && x.date === rec.date).length + 1;   // same equipment and date: 01, 02, ...
+      rec.no = 'NTF-' + rec.eq.slice(-4) + '-' + rec.date.slice(2).replace(/-/g, '') + '-' + String(seq).padStart(2, '0'); list.push(rec);
+      const res = await write(env, path, list, f.sha, 'notification ' + rec.no);
+      if (res.ok) { if (issued && !issued.duplicate) await stockRefNo(env, rec.id, rec.no); return { ok: true, no: rec.no }; }
+      if (res.status !== 409 && res.status !== 422) throw new Error('GitHub write failed: ' + res.status);
+    }
+    throw new Error('The server is busy. Please try again.');
+  } catch (e) {
+    if (issued && !issued.duplicate) { try { await stockBack(env, me, issued.lines, { reqId, notif: rec.id, eq: rec.eq, eqName: rec.eqName, area: rec.area }); } catch (_) {} }   // the notification was not saved: the stock is put back
+    throw e;
+  }
+}
+async function stockRefNo(env, notifId, no) {              // writes the notification number into the stock history lines of this notification
+  const path = 'stock-log/' + opDate().slice(0, 7) + '.json';
+  try { for (let i = 0; i < 3; i++) { const f = await read(env, path); if (!Array.isArray(f.data)) return; const list = f.data.map(x => x.notif === notifId ? { ...x, ref: no } : x); const r = await write(env, path, list, f.sha, 'stock log ref'); if (r.ok || (r.status !== 409 && r.status !== 422)) return; } } catch (_) {}
 }
 // Cleans a record before it is saved (used for closures and saved checklists): limits text, depth and size
 function clean(v, d = 0) {
@@ -664,7 +876,7 @@ async function loginLogged(env, b, req, ctx) {
     throw x;
   }
 }
-const HOD_READ = ['load', 'range', 'history', 'compliance_range', 'reliability_range', 'order_detail', 'notif_list', 'dpr_load'];   // what an HOD may ask for
+const HOD_READ = ['mat_load', 'mat_log', 'load', 'range', 'history', 'compliance_range', 'reliability_range', 'order_detail', 'notif_list', 'dpr_load'];   // what an HOD may ask for
 async function handle(env, b, req, ctx) {
   if (b.action === 'login') return loginLogged(env, b, req, ctx);
   let me = await who(env, b.token);
@@ -698,6 +910,7 @@ async function handle(env, b, req, ctx) {
   if (b.action === 'profile_get') return profileGet(env, me);
   if (b.action === 'profile_save') return profileSave(env, b, me);
   if (me.unit.type === 'ops') return dprHandle(env, b, me);      // every file for this plant and section lives under its own folder
+  if (String(b.action).startsWith('mat_')) return matHandle(env, b, me);
   if (b.action === 'notif_list') { if (!/^\d{4}-\d{2}$/.test(String(b.month))) throw new Error('Invalid month'); return { list: (await read(env, 'notifications/' + b.month + '.json')).data || [] }; }
   if (b.action === 'reliability_range') {      // read-only, every role; 31 days at most per request
     if (!DATE_RE.test(String(b.from)) || !DATE_RE.test(String(b.to))) throw new Error('Invalid date');

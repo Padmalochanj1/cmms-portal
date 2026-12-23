@@ -31,3 +31,8 @@ Each Electrical section has a `limits.json` in its data folder: `{ rev, requireL
 - An equipment limit replaces the type default of that item as a whole. The files are edited on Admin, Limits (the Worker keeps `rev` so two administrators cannot overwrite each other).
 - `requireLimits: true` blocks saving a checklist while a reading item has no limit.
 - Limits are shown only to the administrator and management. Other users never receive them; the Worker decides OK / NOT OK when a checklist is saved.
+
+## Materials (Electrical sections)
+Files in the section folder: `materials.json` = `{ items: [{ sap, key, desc, unit, loc, min, make, grp }] }` (the SAP code is added once; `key` is the code without spaces and leading zeros), `stock.json` = `{ rev, q: { key: quantity }, done: [request ids] }` (the only file that is checked and changed at an issue, so stock cannot go below zero), `stock-log/YYYY-MM.json` = the history.
+- Administrator and Management add materials and stock; only the Administrator corrects stock; users and the Administrator issue. A notification can carry the materials consumed (`materials` in the record).
+

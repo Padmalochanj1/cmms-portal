@@ -1,5 +1,17 @@
 # Plant Management Portal: Change Log
 
+## 22 Dec 2026
+**Materials module for Coal Washery E&I, Coke Oven E&I and RMHS E&I** (Worker 5.5, new tab Materials, Notification page)
+- New tab **Materials**. Search by SAP code or by words of the description (any order, part of a word). The result shows the SAP code, description, stock quantity with unit and the storage location. Items at or below their minimum are marked.
+- **Add material** (Administrator and Management): SAP code, description, unit, quantity at stock, storage location, optional minimum, make and group. A material is added only once: the SAP code is compared without spaces, in capitals and without leading zeros (000012345 and 12345 are the same), the same description is refused, and a very similar description asks for confirmation. The SAP code cannot be changed later. Many materials can be uploaded from a CSV file (template provided); rejected rows are listed with the reason.
+- **Add stock** (Administrator and Management) adds received quantity with a PO or GRN reference. **Edit** changes location, minimum, make and group (the Administrator also the description). **Correct** (Administrator only) sets the counted quantity with a reason.
+- **Issue** (Administrator and users; Management is view only): quantity, equipment, optional order or notification number and remarks. An issue above the stock is refused. The same request sent twice is saved once.
+- **Notification page**: new optional block *Materials consumed*. Search, check stock and location, enter the quantity, add one or more lines. The stock is reduced when the notification is saved, with the notification number in the history. If the notification cannot be saved, the stock is put back. The materials show in the notification list and the print.
+- **History** tab: every receipt, issue, correction and reversal with date, quantity, balance, equipment, reference and user (nothing is deleted). The stock list can be downloaded as CSV.
+- Data (created by the Worker on first use, in each section folder): `materials.json` (the list), `stock.json` (current quantities, changed in one checked write), `stock-log/YYYY-MM.json` (history).
+- Mechanical and Operation sections are not changed. HOD can view the stock (view only).
+- Changed files: `server/worker.js`, `js/app.js`, `css/style.css`, `sw.js`.
+
 ## 19 Dec 2026
 **Limits for measuring items, equipment wise** (Worker 5.4, new website files, new `limits.json` in the Electrical data folder of each plant)
 - Every check item that needs a reading is now mandatory and must be a number. OK / NOT OK of such an item is no longer chosen by hand: it is decided from the reading and the limit of that equipment. Below the minimum or above the maximum is NOT OK (a note of more than 20 characters is needed, then Attention and the corrective order follow as before). Inside the limit it is OK.
